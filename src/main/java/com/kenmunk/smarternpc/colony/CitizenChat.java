@@ -112,6 +112,13 @@ public final class CitizenChat
         return b;
     }
 
+    /** A [Thanks] button that thanks the speaker (builds goodwill). */
+    public static MutableComponent thanksButton(final ICitizenData citizen)
+    {
+        return Component.literal(" ").append(button("Thanks", ChatFormatting.LIGHT_PURPLE, "/smartnpc thank " + citizen.getName(),
+            "Thank " + citizen.getName() + ": builds goodwill (happier, more helpful) and rewards their latest decision"));
+    }
+
     private static MutableComponent button(final String label, final ChatFormatting color, final String command, final String hover)
     {
         return Component.literal("[" + label + "]").withStyle(style -> style

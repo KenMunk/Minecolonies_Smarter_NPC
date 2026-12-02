@@ -102,6 +102,23 @@ public final class DecisionService
         logSelection(citizen, need, candidates, sel);
 
         final Choice choice = sel.chosen().payload();
+        Consultation.Result vote = null;
+        if (choice.learn())
+        {
+            // the colonists this affects weigh in from their own needs before anything is committed
+            vote = Consultation.consult(rt, level, colony, citizen, need, choice.option(), stock);
+            if (vote.rejected())
+            {
+                final long rid = data.brain.ledger().open(sel.chosen(), sel.chosenProbability(), now, Config.DECISION_TIMEOUT_TICKS.get());
+                data.brain.ledger().addFeedback(rid, FeedbackSource.NPC, Math.max(-1.5, vote.score()));
+                data.brain.closeAndLearn(rid);
+                data.setDirty();
+                CitizenChat.say(level, citizen, CitizenChat.line(p, "yield", choice.option().name()));
+                log("{} backs down from learning {}: {} for, {} against", citizen.getName(), choice.option().name(),
+                    vote.approvals(), vote.objections());
+                return;
+            }
+        }
         if (choice.learn() && !data.tryConsumeLearnBudget(colony.getID(), now / 24000L, Config.MAX_LEARNED_PER_DAY.get()))
         {
             log("Daily learning limit reached for colony {}; {} defers", colony.getID(), citizen.getName());
@@ -129,9 +146,17 @@ public final class DecisionService
         }
         final UUID recipeId = tokenUuid(o.token());
         final String outputId = NoteService.itemId(o.recipe().getPrimaryOutput());
-        data.decisions.put(id, new DecisionRecord(id, colony.getID(), citizen.getId(), citizen.getName(), need.id, true, recipeId,
-            building.getPosition(), o.name(), outputId, bestCoverage, helper, now));
-        rt.notes().write(colony, citizen, NoteRecord.Kind.LEARNED, outputId, o.name(), need.id, 0,
+        final DecisionRecord learnedRecord = new DecisionRecord(id, colony.getID(), citizen.getId(), citizen.getName(), need.id, true, recipeId,
+            building.getPosition(), o.name(), outputId, bestCoverage, helper, now);
+        data.decisions.put(id, learnedRecord);
+        if (vote != null && !vote.voters().isEmpty())
+        {
+            // the vote counts as the voters' rating: they don't rate it again when they hear about it
+            learnedRecord.raters.addAll(vote.voters());
+            learnedRecord.peerSum += vote.score();
+            data.brain.ledger().addFeedback(id, FeedbackSource.NPC, Math.max(-1.5, Math.min(1.5, vote.score())));
+        }
+        final NoteRecord learnedNote = rt.notes().write(colony, citizen, NoteRecord.Kind.LEARNED, outputId, o.name(), need.id, 0,
             o.name() + " <- " + RecipeOptions.describe(o.recipe()) + " at my " + displayName(building) + ", "
                 + Math.round(o.coverage() * 100) + "% of ingredients on hand. Need #" + need.id + ".", now);
         if (recipeId != null)
@@ -145,11 +170,12 @@ public final class DecisionService
         data.setDirty();
 
         CitizenChat.say(level, citizen, CitizenChat.line(p, "claim", o.name(), Component.translatable(building.getBuildingDisplayName()))
-            .append(CitizenChat.feedbackButtons(id, true)));
-        // everyone within earshot now knows the need is being handled
+            .append(CitizenChat.feedbackButtons(id, true)).append(CitizenChat.thanksButton(citizen)));
+        // everyone within earshot now knows the need is being handled, and hears what was learned (and may rate it)
         for (final ICitizenData listener : CitizenChat.listeners(citizen, colony.getCitizenManager().getCitizens()))
         {
             rt.knowledge().learnNeed(colony.getID(), listener.getId(), need.id);
+            rt.notes().hear(listener, learnedNote);
         }
     }
 
@@ -180,10 +206,11 @@ public final class DecisionService
         final long now = level.getGameTime();
         for (final DecisionRecord d : data.decisions.values())
         {
-            if (d.closed || d.needId != need.id || d.colonyId != need.colonyId)
+            if (d.closed || d.outcomeKnown || d.needId != need.id || d.colonyId != need.colonyId)
             {
                 continue;
             }
+            d.outcomeKnown = true;
             final double hours = (now - d.openedTick) / 1000.0;
             double reward;
             if (d.learn)
@@ -228,7 +255,12 @@ public final class DecisionService
                 }
             }
             data.brain.ledger().addFeedback(d.id, FeedbackSource.CRAFT_OUTCOME, reward);
-            close(rt, d);
+            if (!d.learn)
+            {
+                close(rt, d);
+            }
+            // a LEARN stays open until its timeout: a review period in which peers' ratings, the player's thanks
+            // and the learner's own judgement of the recipe (RecipeReview) still count
         }
     }
 
@@ -257,6 +289,49 @@ public final class DecisionService
             BoardService.refreshNeedSign(level, need, now);
             rt.data().setDirty();
         }
+    }
+
+    /**
+     * A guard cited a learned recipe for being outside the hut's trade, and the worker took it down. The learner is penalized (NPC
+     * feedback), writes it down, and the need goes back on the board.
+     */
+    public static void revoke(final SmartNpcRuntime rt, final ServerLevel level, final DecisionRecord d, final String guard, final String reason)
+    {
+        d.undone = true;
+        d.revoked = true;
+        resultNote(rt, level, d, -1, "TAKEN DOWN on guard " + guard + "'s order: " + reason + ".");
+        if (rt.data().brain.ledger().isOpen(d.id))
+        {
+            rt.data().brain.ledger().addFeedback(d.id, FeedbackSource.NPC, -1.0);
+            close(rt, d);
+        }
+        rt.data().learnedBy(d.colonyId, d.citizenId).removeIf(r -> r.decisionId() == d.id);
+        final NeedRecord need = rt.data().needs.get(d.needId);
+        if (need != null && need.state == NeedRecord.State.LEARNING)
+        {
+            need.state = NeedRecord.State.OPEN;
+            need.stateTick = level.getGameTime();
+            need.claimedBy = "";
+            BoardService.refreshNeedSign(level, need, level.getGameTime());
+        }
+        rt.data().setDirty();
+    }
+
+    /**
+     * The learner judged its own recipe an accident (never needed) and took it down to free the slot.
+     */
+    public static void dropAccident(final SmartNpcRuntime rt, final ServerLevel level, final DecisionRecord d, final String why)
+    {
+        d.undone = true;
+        d.selfRated = true;
+        resultNote(rt, level, d, -1, "DROPPED by me: " + why + ".");
+        if (rt.data().brain.ledger().isOpen(d.id))
+        {
+            rt.data().brain.ledger().addFeedback(d.id, FeedbackSource.SELF, -0.6);
+            close(rt, d);
+        }
+        rt.data().learnedBy(d.colonyId, d.citizenId).removeIf(r -> r.decisionId() == d.id);
+        rt.data().setDirty();
     }
 
     /** The citizen who made a LEARN decision writes down how it turned out. */

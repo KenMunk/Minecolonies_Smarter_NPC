@@ -15,7 +15,9 @@ public final class NoteRecord
         /** "I learned this recipe." */
         LEARNED,
         /** "Here's how it went." */
-        RESULT
+        RESULT,
+        /** "My building already makes these." Covers several items, listed in {@link #items}. */
+        KNOWN
     }
 
     public final int id;
@@ -31,6 +33,8 @@ public final class NoteRecord
     /** RESULT: +1 worked, -1 failed/undone. Others: 0. */
     public final int outcome;
     public final String text;
+    /** KNOWN: registry ids of every item the note covers. Others: empty ({@link #itemId} is used). */
+    public final java.util.List<String> items = new java.util.ArrayList<>();
     /** True once the author has written it into a book. Until then it exists only in the author's head. */
     public boolean written;
 
@@ -48,6 +52,26 @@ public final class NoteRecord
         this.tick = tick;
         this.outcome = outcome;
         this.text = text;
+    }
+
+    /** True if this note is about {@code id}. */
+    public boolean covers(final String id)
+    {
+        return itemId.equals(id) || items.contains(id);
+    }
+
+    /** Most pages one note may take (see {@code Journals.ROOM_RESERVE}); longer notes are cut. */
+    public static final int MAX_NOTE_PAGES = 4;
+
+    /**
+     * The note laid out on book pages that respect the vanilla page size: the first page is tagged {@code [Note id]},
+     * later ones {@code [Note id pN]}.
+     */
+    public java.util.List<String> pages()
+    {
+        final java.util.List<String> pages = com.kenmunk.smarternpc.notes.BookLayout.pages("[Note " + id + "]", text,
+            p -> "[Note " + id + " p" + p + "]");
+        return pages.size() <= MAX_NOTE_PAGES ? pages : java.util.List.copyOf(pages.subList(0, MAX_NOTE_PAGES));
     }
 
     /** The page text, starting with the tag that lets colonists (and the mod) recognize it. */
@@ -71,6 +95,12 @@ public final class NoteRecord
         t.putInt("outcome", outcome);
         t.putString("text", text);
         t.putBoolean("written", written);
+        if (!items.isEmpty())
+        {
+            final net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+            items.forEach(i -> list.add(net.minecraft.nbt.StringTag.valueOf(i)));
+            t.put("items", list);
+        }
         return t;
     }
 
@@ -88,6 +118,11 @@ public final class NoteRecord
         final NoteRecord n = new NoteRecord(t.getInt("id"), t.getInt("colony"), kind, t.getString("itemId"), t.getString("item"),
             t.getInt("need"), t.getInt("author"), t.getString("authorName"), t.getLong("tick"), t.getInt("outcome"), t.getString("text"));
         n.written = t.getBoolean("written");
+        final net.minecraft.nbt.ListTag list = t.getList("items", net.minecraft.nbt.Tag.TAG_STRING);
+        for (int i = 0; i < list.size(); i++)
+        {
+            n.items.add(list.getString(i));
+        }
         return n;
     }
 }

@@ -7,15 +7,25 @@ import net.minecraft.nbt.NbtUtils;
 /**
  * What a board slot sign currently shows.
  *
- * @param kind     NEED (covers [Need]/[Learning]/[Done] for one need) or CAN_MAKE
- * @param needId   the need shown, for NEED
+ * @param kind     NEED (covers [Need]/[Learning]/[Done] for one need), CAN_MAKE, or NOTICE (a guard's citation)
+ * @param needId   the need shown, for NEED; the citation id, for NOTICE
  * @param building the crafting building shown, for CAN_MAKE
  */
 public record SignAssignment(Kind kind, int colonyId, int needId, BlockPos building)
 {
     public enum Kind
     {
-        NEED, CAN_MAKE
+        NEED, CAN_MAKE, NOTICE, PETITION
+    }
+
+    public static SignAssignment petition(final int colonyId, final int grievanceId)
+    {
+        return new SignAssignment(Kind.PETITION, colonyId, grievanceId, BlockPos.ZERO);
+    }
+
+    public static SignAssignment notice(final int colonyId, final int citationId, final BlockPos building)
+    {
+        return new SignAssignment(Kind.NOTICE, colonyId, citationId, building);
     }
 
     public static SignAssignment need(final int colonyId, final int needId)

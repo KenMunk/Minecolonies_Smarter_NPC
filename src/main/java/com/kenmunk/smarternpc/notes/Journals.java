@@ -7,22 +7,25 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.WritableBookContent;
 import net.minecraft.world.item.component.WrittenBookContent;
-import net.minecraft.world.level.block.entity.LecternBlockEntity;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reading and writing real book items. A note is a page starting with {@code [Note N]}; everything else on a
- * page (player scribbles, torn-out pages) is ignored.
+ * Reading and writing real book items. A note takes one or more pages: the first starts with {@code [Note N]}, later
+ * ones with {@code [Note N p2]}, {@code [Note N p3]}, ... Everything else in a book (player scribbles) is ignored.
+ * Every page respects the vanilla page limits (see {@link BookLayout}); a note is never split across two books.
  */
 public final class Journals
 {
-    private static final Pattern TAG = Pattern.compile("\\[Note (\\d+)]");
+    private static final Pattern TAG = Pattern.compile("\\[Note (\\d+)(?: p(\\d+))?]");
+    /** A book with fewer free pages than this is retired: the longest note we write fits in this many pages. */
+    public static final int ROOM_RESERVE = 4;
 
     private Journals()
     {
@@ -31,6 +34,11 @@ public final class Journals
     public static boolean isWritable(final ItemStack stack)
     {
         return stack.is(Items.WRITABLE_BOOK);
+    }
+
+    public static boolean isBook(final ItemStack stack)
+    {
+        return stack.is(Items.WRITABLE_BOOK) || stack.is(Items.WRITTEN_BOOK);
     }
 
     public static int pageCount(final ItemStack stack)
@@ -43,15 +51,39 @@ public final class Journals
         return written == null ? 0 : written.pages().size();
     }
 
+    /** A book and quill that can still take any note. */
     public static boolean hasRoom(final ItemStack stack)
     {
-        return isWritable(stack) && pageCount(stack) < WritableBookContent.MAX_PAGES;
+        return isWritable(stack) && pageCount(stack) <= WritableBookContent.MAX_PAGES - ROOM_RESERVE;
+    }
+
+    public static boolean hasRoomFor(final ItemStack stack, final int pages)
+    {
+        return isWritable(stack) && pageCount(stack) + pages <= WritableBookContent.MAX_PAGES;
+    }
+
+    /** A blank, unnamed book and quill: a spare volume. */
+    public static boolean isBlank(final ItemStack stack)
+    {
+        return isWritable(stack) && pageCount(stack) == 0 && !stack.has(DataComponents.CUSTOM_NAME);
+    }
+
+    /** A volume that holds notes but can't take more: it belongs on a library shelf. */
+    public static boolean isRetired(final ItemStack stack)
+    {
+        return isBook(stack) && !hasRoom(stack) && !noteIds(stack).isEmpty();
     }
 
     /** Note ids found on the book's pages (writable or written), in page order. */
     public static Set<Integer> noteIds(final ItemStack stack)
     {
-        final Set<Integer> ids = new LinkedHashSet<>();
+        return notePages(stack).keySet();
+    }
+
+    /** The note pages of a book, grouped by note id, in page order. */
+    public static Map<Integer, List<String>> notePages(final ItemStack stack)
+    {
+        final Map<Integer, List<String>> out = new LinkedHashMap<>();
         for (final String page : pages(stack))
         {
             final Matcher m = TAG.matcher(page);
@@ -59,7 +91,7 @@ public final class Journals
             {
                 try
                 {
-                    ids.add(Integer.parseInt(m.group(1)));
+                    out.computeIfAbsent(Integer.parseInt(m.group(1)), k -> new ArrayList<>()).add(page);
                 }
                 catch (final NumberFormatException ignored)
                 {
@@ -67,7 +99,7 @@ public final class Journals
                 }
             }
         }
-        return ids;
+        return out;
     }
 
     public static List<String> pages(final ItemStack stack)
@@ -94,68 +126,72 @@ public final class Journals
         return out;
     }
 
-    /**
-     * Appends a page to a book and quill.
-     *
-     * @return false if the stack isn't a book and quill or is full
-     */
+    /** Appends one page (cut to the 1024-character limit). @return false if the book is full or not writable */
     public static boolean appendPage(final ItemStack stack, final String text)
     {
-        if (!hasRoom(stack))
+        return appendNote(stack, List.of(text));
+    }
+
+    /**
+     * Appends all pages of one note, or nothing if they don't all fit.
+     *
+     * @return false if the stack isn't a book and quill or lacks room for every page
+     */
+    public static boolean appendNote(final ItemStack stack, final List<String> notePages)
+    {
+        if (!hasRoomFor(stack, notePages.size()))
         {
             return false;
         }
-        final String page = text.length() > WritableBookContent.PAGE_EDIT_LENGTH ? text.substring(0, WritableBookContent.PAGE_EDIT_LENGTH) : text;
         final List<Filterable<String>> pages = new ArrayList<>(stack.getOrDefault(DataComponents.WRITABLE_BOOK_CONTENT, WritableBookContent.EMPTY).pages());
-        pages.add(Filterable.passThrough(page));
+        for (final String text : notePages)
+        {
+            pages.add(Filterable.passThrough(text.length() > BookLayout.MAX_PAGE_CHARS ? text.substring(0, BookLayout.MAX_PAGE_CHARS) : text));
+        }
         stack.set(DataComponents.WRITABLE_BOOK_CONTENT, new WritableBookContent(pages));
         return true;
     }
 
-    /** Names an unnamed book and quill "<owner>'s Journal" so players can tell whose it is. */
-    public static void claim(final ItemStack stack, final String owner)
-    {
-        if (!stack.has(DataComponents.CUSTOM_NAME))
-        {
-            stack.set(DataComponents.CUSTOM_NAME, Component.literal(owner + "'s Journal"));
-        }
-    }
-
     /**
-     * Copies the given note pages into the lectern's book and quill, skipping notes already in it.
+     * Copies whole notes into a book and quill, skipping ids in {@code skip} (and adding the ones copied to it).
      *
-     * @return how many pages were added (0 if the lectern has no book and quill)
+     * @return notes copied; stops at the first note that doesn't fit
      */
-    public static int copyToLectern(final LecternBlockEntity lectern, final List<String> notePages)
+    public static int copyNotes(final ItemStack target, final Map<Integer, List<String>> notes, final Set<Integer> skip)
     {
-        final ItemStack book = lectern.getBook().copy();
-        if (!isWritable(book))
-        {
-            return 0;
-        }
-        final Set<Integer> already = noteIds(book);
         int added = 0;
-        for (final String page : notePages)
+        for (final Map.Entry<Integer, List<String>> e : notes.entrySet())
         {
-            final Matcher m = TAG.matcher(page);
-            if (m.find() && already.contains(Integer.parseInt(m.group(1))))
+            if (skip.contains(e.getKey()))
             {
                 continue;
             }
-            if (!appendPage(book, page))
+            if (!appendNote(target, e.getValue()))
             {
                 break;
             }
+            skip.add(e.getKey());
             added++;
         }
-        if (added > 0)
-        {
-            if (!book.has(DataComponents.CUSTOM_NAME))
-            {
-                book.set(DataComponents.CUSTOM_NAME, Component.literal("Colony Journal"));
-            }
-            lectern.setBook(book);
-        }
         return added;
+    }
+
+    /** Names an unnamed book and quill "<owner>'s Journal" (with a volume number after the first). */
+    public static void claim(final ItemStack stack, final String owner, final int volume)
+    {
+        if (!stack.has(DataComponents.CUSTOM_NAME))
+        {
+            stack.set(DataComponents.CUSTOM_NAME, Component.literal(owner + "'s Journal" + (volume > 1 ? ", Vol. " + volume : "")));
+        }
+    }
+
+    public static void claim(final ItemStack stack, final String owner)
+    {
+        claim(stack, owner, 1);
+    }
+
+    public static boolean isNamed(final ItemStack stack, final String prefix)
+    {
+        return stack.has(DataComponents.CUSTOM_NAME) && stack.getHoverName().getString().startsWith(prefix);
     }
 }

@@ -20,7 +20,6 @@ import com.minecolonies.core.entity.citizen.EntityCitizen;
 import com.minecolonies.core.entity.pathfinding.navigation.EntityNavigationUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.entity.LecternBlockEntity;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -79,9 +78,25 @@ public final class VisitService
             return;
         }
         // Tick rates are deliberately not multiples of MineColonies' own (5/10) so both get their turn.
+        // protests come first: a citizen in a protest leaves work (MineColonies' own sleep/eat/flee still win)
+        ai.addTransition(new AITarget<IState>(CitizenAIState.WORKING, () -> protesting(citizen), () -> ProtestService.ProtestState.PROTEST, 23));
+        ai.addTransition(new AITarget<IState>(CitizenAIState.IDLE, () -> protesting(citizen), () -> ProtestService.ProtestState.PROTEST, 23));
+        ai.addTransition(new AITarget<IState>(ProtestService.ProtestState.PROTEST, () -> true, () -> tickProtest(citizen), 5));
         ai.addTransition(new AITarget<IState>(CitizenAIState.WORKING, () -> wantsVisit(citizen), () -> SmartState.BOARD_VISIT, 37));
         ai.addTransition(new AITarget<IState>(CitizenAIState.IDLE, () -> wantsVisit(citizen), () -> SmartState.BOARD_VISIT, 37));
         ai.addTransition(new AITarget<IState>(SmartState.BOARD_VISIT, () -> true, () -> tickVisit(citizen), 7));
+    }
+
+    private static boolean protesting(final EntityCitizen citizen)
+    {
+        final SmartNpcRuntime rt = SmartNpcRuntime.get();
+        return rt != null && citizen.getCitizenData() != null && rt.protests().protesting(citizen.getCitizenData());
+    }
+
+    private static IState tickProtest(final EntityCitizen citizen)
+    {
+        final SmartNpcRuntime rt = SmartNpcRuntime.get();
+        return rt == null ? CitizenAIState.IDLE : rt.protests().tick(citizen);
     }
 
     private static boolean wantsVisit(final EntityCitizen citizen)
@@ -223,11 +238,10 @@ public final class VisitService
             postCanMake(level, board, citizen, work);
         }
 
-        // 3. the colony journal: copy my notes in; studying also means reading it
-        if (board.lecternPos != null && level.getBlockEntity(board.lecternPos) instanceof LecternBlockEntity lectern)
-        {
-            rt.notes().visitLectern(level, citizen, lectern, true);
-        }
+        // 3. the colony journal: note what my hut already makes, copy my notes in; studying also means reading it
+        rt.notes().takeStock(citizen, now, false);
+        rt.notes().flush(citizen, now);
+        rt.notes().visitLibrary(level, citizen, board, true, now);
 
         // 4. study: read everything closely
         studyBoard(level, colony, citizen, board, now);
@@ -277,7 +291,11 @@ public final class VisitService
                     k.learnNeed(colony.getID(), citizen.getId(), n.id);
                 }
             }
-            else
+            else if (a.kind() == SignAssignment.Kind.PETITION)
+            {
+                rt.grievances().readPetition(citizen, a);
+            }
+            else if (a.kind() == SignAssignment.Kind.CAN_MAKE)
             {
                 final IBuilding b = colony.getServerBuildingManager().getBuilding(a.building());
                 if (b == null)

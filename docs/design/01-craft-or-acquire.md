@@ -311,6 +311,7 @@ Each note is one page of a real `minecraft:writable_book` (100 pages, 1,024 char
 | `LEAD` | the item is craftable, but no recipe fits the writer's own building | `[Note 23] LEAD Oak Stairs <- 6 Oak Planks (3x3 crafting). Not for my Stonemason's Hut. Need #17. -Carl, day 12` |
 | `LEARNED` | the writer learned a recipe | `[Note 24] LEARNED Oak Stairs at Sawmill, 80% of ingredients on hand. -Alice` |
 | `RESULT` | the decision closes | `[Note 25] RESULT Oak Stairs: 32 delivered to Builder in 0.6 days. OK` / `FAILED: missing Oak Planks` / `UNDONE by player` |
+| `KNOWN` | a crafter takes stock of recipes its hut already has (player-taught or pre-existing) and finds some it hasn't noted | `[Note 26] KNOWN My Sawmill makes: Oak Stairs, Oak Fence, Oak Door. -Alice, day 12` |
 
 The `[Note N]` tag links the page to the saved note, which holds the structured facts (recipe, item, need id, outcome).
 **Knowledge travels only with the book.** A colonist knows a note only after reading a copy that contains that page.

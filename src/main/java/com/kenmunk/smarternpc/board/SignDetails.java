@@ -55,6 +55,36 @@ public final class SignDetails
             return;
         }
 
+        if (a.kind() == SignAssignment.Kind.PETITION)
+        {
+            final com.kenmunk.smarternpc.data.Grievance g = rt.data().grievances.get(a.needId());
+            if (g == null)
+            {
+                player.sendSystemMessage(Component.literal("This petition is no longer tracked."));
+                return;
+            }
+            player.sendSystemMessage(rt.grievances().describe(IColonyManager.getInstance().getColonyByWorld(a.colonyId(), level), g, level.getGameTime()));
+            if (g.active())
+            {
+                player.sendSystemMessage(com.kenmunk.smarternpc.colony.GrievanceService.buttons(g));
+            }
+            return;
+        }
+        if (a.kind() == SignAssignment.Kind.NOTICE)
+        {
+            final com.kenmunk.smarternpc.data.Citation c = rt.data().citations.get(a.needId());
+            if (c == null)
+            {
+                player.sendSystemMessage(Component.literal("This notice is no longer tracked."));
+                return;
+            }
+            player.sendSystemMessage(com.kenmunk.smarternpc.colony.Enforcement.describe(c, level.getGameTime()));
+            if (c.state.open())
+            {
+                player.sendSystemMessage(com.kenmunk.smarternpc.colony.Enforcement.buttons(c));
+            }
+            return;
+        }
         final IColony colony = IColonyManager.getInstance().getColonyByWorld(a.colonyId(), level);
         final IBuilding building = colony == null ? null : colony.getServerBuildingManager().getBuilding(a.building());
         if (building == null)

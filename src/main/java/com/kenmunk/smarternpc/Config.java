@@ -21,6 +21,18 @@ public final class Config
     public static final ModConfigSpec.DoubleValue CAN_MAKE_BOARD_SHARE;
     public static final ModConfigSpec.IntValue VISIT_TIMEOUT_TICKS;
     public static final ModConfigSpec.BooleanValue DEBUG_LOG;
+    public static final ModConfigSpec.BooleanValue GUILD_CHARTER;
+    public static final ModConfigSpec.IntValue GUARD_INSPECT_RANGE;
+    public static final ModConfigSpec.BooleanValue GUARDS_REVOKE_PLAYER_RECIPES;
+    public static final ModConfigSpec.IntValue CITATION_GRACE_TICKS;
+    public static final ModConfigSpec.IntValue MAX_PEER_RATINGS;
+    public static final ModConfigSpec.BooleanValue PROTESTS;
+    public static final ModConfigSpec.IntValue PROTEST_MIN_PARTICIPANTS;
+    public static final ModConfigSpec.IntValue PROTEST_MIN_SESSIONS;
+    public static final ModConfigSpec.IntValue PROTEST_MIN_DAYS;
+    public static final ModConfigSpec.IntValue PROTEST_DURATION_TICKS;
+    public static final ModConfigSpec.IntValue PROMISE_TICKS;
+    public static final ModConfigSpec.IntValue COUNCIL_INTERVAL_TICKS;
 
     static
     {
@@ -61,6 +73,43 @@ public final class Config
             .defineInRange("talkRange", 16, 2, 128);
         PLAYER_HEARING_RANGE = b.comment("Players within this many blocks of a speaking citizen see the message. 0 = off.")
             .defineInRange("playerHearingRange", 32, 0, 512);
+        b.pop();
+
+        b.push("charter");
+        GUILD_CHARTER = b.comment("Guild charter: a hut may not keep or learn a recipe another hut in the colony has a stronger claim to",
+                "(claims: general-purpose 2x2 module < specialist hut < specialist whose datapack tags list the product).",
+                "MineColonies' own per-hut recipe rules are always respected.")
+            .define("guildCharter", true);
+        GUARD_INSPECT_RANGE = b.comment("Guards within this many blocks of a crafting hut inspect its stored recipes. 0 = no inspections.")
+            .defineInRange("guardInspectRange", 16, 0, 64);
+        GUARDS_REVOKE_PLAYER_RECIPES = b.comment("When a citation for a player-taught recipe passes its deadline: true = the guard removes",
+                "the recipe, false = the guard suspends it (switches it off in the hut; you can switch it back on or grant a license).")
+            .define("guardsRevokePlayerRecipes", false);
+        CITATION_GRACE_TICKS = b.comment("How long the player has to answer a citation (take the recipe down or license it). 24000 = one day.")
+            .defineInRange("citationGraceTicks", 24000, 1200, 240000);
+        b.pop();
+
+        b.push("social");
+        MAX_PEER_RATINGS = b.comment("Most colonists who rate one learning decision (each rating is NPC feedback for the brain).")
+            .defineInRange("maxPeerRatings", 4, 0, 20);
+        b.pop();
+
+        b.push("grievances");
+        PROTESTS = b.comment("Colonists who share an unmet need may petition and, eventually, protest: they gather around a colony member",
+                "with torches and signs, demanding the need be met. Non-violent; they stop working while protesting.")
+            .define("protests", true);
+        PROTEST_MIN_PARTICIPANTS = b.comment("Fewest colonists who must vote to protest before a protest happens.")
+            .defineInRange("protestMinParticipants", 3, 2, 50);
+        PROTEST_MIN_SESSIONS = b.comment("A need must stay unmet across this many server sessions (world loads) before a protest...")
+            .defineInRange("protestMinSessions", 2, 0, 50);
+        PROTEST_MIN_DAYS = b.comment("...or for this many in-game days (for servers that rarely restart).")
+            .defineInRange("protestMinDays", 3, 0, 100);
+        PROTEST_DURATION_TICKS = b.comment("Longest a protest lasts before the crowd goes home.")
+            .defineInRange("protestDurationTicks", 2400, 200, 24000);
+        PROMISE_TICKS = b.comment("How long a promise to meet the need buys before the colonists count it as broken.")
+            .defineInRange("promiseTicks", 24000, 1200, 240000);
+        COUNCIL_INTERVAL_TICKS = b.comment("How often colonists sharing a grievance talk it over (and vote).")
+            .defineInRange("councilIntervalTicks", 6000, 600, 72000);
         b.pop();
 
         SPEC = b.build();

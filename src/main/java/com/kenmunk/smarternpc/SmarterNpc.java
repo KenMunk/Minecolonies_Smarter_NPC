@@ -35,6 +35,7 @@ public final class SmarterNpc
         modBus.addListener((RegisterGameTestsEvent e) -> e.register(BoardGameTests.class));
 
         NeoForge.EVENT_BUS.addListener((ServerStartedEvent e) -> SmartNpcRuntime.start(e.getServer()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppingEvent e) -> SmartNpcRuntime.stopping());
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> SmartNpcRuntime.stop());
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> {
             final SmartNpcRuntime rt = SmartNpcRuntime.get();
@@ -46,6 +47,8 @@ public final class SmarterNpc
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> SmartNpcCommands.register(e.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(SmarterNpc::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(SmarterNpc::onRightClickBlock);
+        NeoForge.EVENT_BUS.addListener(SmarterNpc::onChat);
+        NeoForge.EVENT_BUS.addListener(SmarterNpc::onHurt);
         LOGGER.info("Smarter NPCs loading");
     }
 
@@ -67,6 +70,40 @@ public final class SmarterNpc
     }
 
     /** Right-clicking a colonist-written sign shows its full details in chat (SignShop style). */
+    /** A player hurting a protester breaks up the protest (and the colony remembers). */
+    private static void onHurt(final net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event)
+    {
+        if (!(event.getEntity() instanceof com.minecolonies.core.entity.citizen.EntityCitizen citizen)
+            || !(event.getSource().getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
+            || !(citizen.level() instanceof net.minecraft.server.level.ServerLevel level) || citizen.getCitizenData() == null)
+        {
+            return;
+        }
+        final SmartNpcRuntime rt = SmartNpcRuntime.get();
+        if (rt != null && rt.protests().protesting(citizen.getCitizenData()))
+        {
+            rt.grievances().violence(level, citizen.getCitizenData(), player);
+        }
+    }
+
+    /** "thanks Alice!" in chat thanks Alice (or the nearest colonist when nobody is named). */
+    private static void onChat(final net.neoforged.neoforge.event.ServerChatEvent event)
+    {
+        final net.minecraft.server.level.ServerPlayer player = event.getPlayer();
+        final String message = event.getRawText();
+        player.getServer().execute(() -> {
+            final SmartNpcRuntime rt = SmartNpcRuntime.get();
+            if (rt == null || !Config.ENABLED.get() || !(player.level() instanceof net.minecraft.server.level.ServerLevel level))
+            {
+                return;
+            }
+            for (final var citizen : com.kenmunk.smarternpc.colony.Thanks.addressees(player, message))
+            {
+                player.sendSystemMessage(com.kenmunk.smarternpc.colony.Thanks.thank(rt, level, player, citizen));
+            }
+        });
+    }
+
     private static void onRightClickBlock(final PlayerInteractEvent.RightClickBlock event)
     {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof ServerPlayer player))

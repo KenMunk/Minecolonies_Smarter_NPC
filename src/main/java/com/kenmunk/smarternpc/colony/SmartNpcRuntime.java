@@ -65,6 +65,10 @@ public final class SmartNpcRuntime
     private final Knowledge knowledge = new Knowledge();
     private final VisitService visits;
     private final NoteService notes;
+    private final Enforcement enforcement;
+    private final RecipeReview recipeReview;
+    private final GrievanceService grievances;
+    private final ProtestService protests;
     private final Map<UUID, Personality> personalities = new HashMap<>();
     private long ticks;
 
@@ -74,17 +78,48 @@ public final class SmartNpcRuntime
         this.data = SmartNpcData.get(server);
         this.visits = new VisitService(this);
         this.notes = new NoteService(this);
+        this.enforcement = new Enforcement(this);
+        this.recipeReview = new RecipeReview(this);
+        this.grievances = new GrievanceService(this);
+        this.protests = new ProtestService(this);
     }
 
     public static void start(final MinecraftServer server)
     {
         instance = new SmartNpcRuntime(server);
+        instance.data.session++;
+        instance.data.setDirty();
         SmarterNpc.LOGGER.info("[smarternpc] Brain loaded: {}", instance.data.brain.describe());
+        SmarterNpc.LOGGER.info("[smarternpc] Brain loaded: {} (session {})", instance.data.grievanceBrain.describe(), instance.data.session);
     }
 
     public static void stop()
     {
         instance = null;
+    }
+
+    /** Before the world is saved for the last time: send protest crowds home so their hands are restored. */
+    public static void stopping()
+    {
+        if (instance != null && instance.server.overworld() != null)
+        {
+            // nobody protests while the world is closed: send crowds home so their hands are restored before saving
+            for (final IColony colony : IColonyManager.getInstance().getAllColonies())
+            {
+                if (colony.getWorld() instanceof ServerLevel level)
+                {
+                    for (final var g : instance.data.grievances.values())
+                    {
+                        if (g.colonyId == colony.getID() && instance.protests.isProtest(g.id))
+                        {
+                            instance.protests.end(level, g.id, "server stopping");
+                            g.stage = com.kenmunk.smarternpc.data.Grievance.Stage.PETITION;
+                        }
+                    }
+                }
+            }
+            instance.data.setDirty();
+        }
     }
 
     @Nullable
@@ -118,9 +153,32 @@ public final class SmartNpcRuntime
         return server;
     }
 
+    /** The citizen's fixed traits, warmed by how appreciated it feels (see {@link Thanks}). */
     public Personality personality(final ICitizenData citizen)
     {
-        return personalities.computeIfAbsent(citizen.getUUID(), Personality::of);
+        final Personality base = personalities.computeIfAbsent(citizen.getUUID(), Personality::of);
+        final var g = data.goodwill.get(com.kenmunk.smarternpc.data.SmartNpcData.citizenKey(citizen.getColony().getID(), citizen.getId()));
+        return g == null ? base : base.warmedBy(g.current(server.overworld().getGameTime()));
+    }
+
+    public Enforcement enforcement()
+    {
+        return enforcement;
+    }
+
+    public RecipeReview recipeReview()
+    {
+        return recipeReview;
+    }
+
+    public GrievanceService grievances()
+    {
+        return grievances;
+    }
+
+    public ProtestService protests()
+    {
+        return protests;
     }
 
     // ---- tick loop ----
@@ -155,6 +213,10 @@ public final class SmartNpcRuntime
                 if (phase % 100 == 0)
                 {
                     glanceCycle(colony, level);
+                    enforcement.patrol(colony, level);
+                    recipeReview.observe(colony, level.getGameTime());
+                    recipeReview.reviewAll(colony, level);
+                    protests.update(colony, level);
                 }
             }
             catch (final RuntimeException e)
@@ -172,6 +234,8 @@ public final class SmartNpcRuntime
     {
         final long now = server.overworld().getGameTime();
         final int closed = data.brain.expireAndLearn(now);
+        data.grievanceBrain.expireAndLearn(now);
+        data.grievanceBrain.rehearse();
         for (final DecisionRecord d : data.decisions.values())
         {
             if (!d.closed && !data.brain.ledger().isOpen(d.id))
@@ -267,7 +331,12 @@ public final class SmartNpcRuntime
             }
         }
 
-        // 3. colonists with unwritten notes write them down (or ask for a book and quill)
+        // 3. crafters note the recipes their hut already knows; then colonists with unwritten notes write them down
+        //    (or ask for a book and quill)
+        for (final ICitizenData c : colony.getCitizenManager().getCitizens())
+        {
+            notes.takeStock(c, now, false);
+        }
         final Set<Integer> authors = new HashSet<>();
         for (final NoteRecord n : data.notes.values())
         {
@@ -288,7 +357,10 @@ public final class SmartNpcRuntime
         // 4. decisions, re-announcements, posting
         decideAndSpread(colony, level, requests, now);
 
-        // 5. housekeeping
+        // 5. shared unmet needs: councils, petitions, protests
+        grievances.update(colony, level);
+
+        // 6. housekeeping
         cleanupNeeds(colony, level, now);
     }
 
@@ -393,11 +465,11 @@ public final class SmartNpcRuntime
         // someone who has notes about this item speaks up, and everyone in earshot learns the note
         for (final ICitizenData c : listeners)
         {
-            final List<NoteRecord> leads = notes.leadsFor(c, need.itemId);
-            if (!leads.isEmpty())
+            final NoteRecord share = notes.noteToShare(c, need.itemId);
+            if (share != null)
             {
                 final List<ICitizenData> audience = new ArrayList<>(CitizenChat.listeners(c, colony.getCitizenManager().getCitizens()));
-                notes.mention(level, c, leads.get(0), audience);
+                notes.mention(level, c, share, audience);
                 break;
             }
         }

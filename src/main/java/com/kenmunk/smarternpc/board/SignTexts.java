@@ -72,6 +72,16 @@ public final class SignTexts
             Component.literal(fit(workerName, LINE_CHARS)));
     }
 
+    /** A guard's public notice: [Notice] / hut / "No <item>" / deadline or outcome. */
+    public static SignText notice(final String hutKey, final String itemName, final String status)
+    {
+        return lines(DyeColor.BLACK, false,
+            keyword("[Notice]", ChatFormatting.DARK_RED),
+            Component.translatable(hutKey),
+            Component.literal(fit("No " + itemName, LINE_CHARS)),
+            Component.literal(fit(status, LINE_CHARS)).withStyle(ChatFormatting.DARK_GRAY));
+    }
+
     public static SignText blank()
     {
         return new SignText();

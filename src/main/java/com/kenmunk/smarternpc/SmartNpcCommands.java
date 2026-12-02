@@ -22,7 +22,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
 /**
- * /smartnpc status | needs | notes | citizen &lt;name&gt; | feedback &lt;id&gt; good|bad|undo | scan | brain info|reset
+ * /smartnpc status | needs | notes | citizen &lt;name&gt; | thank &lt;name&gt; | feedback &lt;id&gt; good|bad|undo | scan | brain info|reset
  */
 public final class SmartNpcCommands
 {
@@ -38,6 +38,21 @@ public final class SmartNpcCommands
             .then(Commands.literal("notes").executes(SmartNpcCommands::notes))
             .then(Commands.literal("citizen")
                 .then(Commands.argument("name", StringArgumentType.greedyString()).executes(SmartNpcCommands::citizen)))
+            .then(Commands.literal("thank")
+                .then(Commands.argument("name", StringArgumentType.greedyString()).executes(SmartNpcCommands::thank)))
+            .then(Commands.literal("recipes")
+                .then(Commands.argument("name", StringArgumentType.greedyString()).executes(SmartNpcCommands::recipes)))
+            .then(Commands.literal("grievances").executes(SmartNpcCommands::grievances))
+            .then(Commands.literal("grievance")
+                .then(Commands.argument("id", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                    .then(Commands.literal("promise").executes(c -> grievance(c, com.kenmunk.smarternpc.colony.GrievanceService.Response.PROMISE)))
+                    .then(Commands.literal("hear").executes(c -> grievance(c, com.kenmunk.smarternpc.colony.GrievanceService.Response.HEAR)))
+                    .then(Commands.literal("disperse").executes(c -> grievance(c, com.kenmunk.smarternpc.colony.GrievanceService.Response.DISPERSE)))))
+            .then(Commands.literal("citations").executes(SmartNpcCommands::citations))
+            .then(Commands.literal("citation")
+                .then(Commands.argument("id", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                    .then(Commands.literal("takedown").executes(c -> citation(c, true)))
+                    .then(Commands.literal("license").executes(c -> citation(c, false)))))
             .then(Commands.literal("feedback")
                 .then(Commands.argument("id", LongArgumentType.longArg(1))
                     .then(Commands.literal("good").executes(c -> feedback(c, DecisionService.PlayerVerdict.GOOD)))
@@ -76,7 +91,9 @@ public final class SmartNpcCommands
         for (final BoardRecord b : data.boards.values())
         {
             send(c, Component.literal("  board at " + b.anchor.toShortString() + " (colony " + b.colonyId + "): "
-                + b.slots.size() + " slots, " + b.assignments.size() + " in use").withStyle(ChatFormatting.GRAY));
+                + b.slots.size() + " slots, " + b.assignments.size() + " in use; library: "
+                + (b.lecternPos == null ? "no lectern" : "lectern") + ", " + b.shelves.size() + " shelves, "
+                + com.kenmunk.smarternpc.notes.Library.books(c.getSource().getLevel(), b).size() + " volumes").withStyle(ChatFormatting.GRAY));
         }
         if (data.boards.isEmpty())
         {
@@ -113,7 +130,10 @@ public final class SmartNpcCommands
                 {
                     send(c, Component.literal("    decision #" + d.id + " " + d.citizenName + ": "
                         + (d.learn ? "LEARN " + d.recipeName : "DEFER") + (d.helper ? " (helper)" : "")
-                        + (d.closed ? " closed" : " open") + (d.undone ? " undone" : "")).withStyle(ChatFormatting.GRAY));
+                        + (d.closed ? " closed" : " open") + (d.revoked ? " revoked by a guard" : d.undone ? " undone" : "")
+                        + (d.thanked ? " thanked" : "")
+                        + (d.raters.isEmpty() ? "" : String.format(" peers %+.2f (%d)", d.peerSum / d.raters.size(), d.raters.size())))
+                        .withStyle(ChatFormatting.GRAY));
                 }
             }
         }
@@ -134,7 +154,7 @@ public final class SmartNpcCommands
         for (final NoteRecord n : rt.data().notes.values())
         {
             send(c, Component.literal(n.pageText() + (n.written ? "" : "  (not written yet: no book and quill)"))
-                .withStyle(n.kind == NoteRecord.Kind.LEAD ? ChatFormatting.AQUA : n.outcome < 0 ? ChatFormatting.RED
+                .withStyle(n.kind == NoteRecord.Kind.LEAD ? ChatFormatting.AQUA : n.kind == NoteRecord.Kind.KNOWN ? ChatFormatting.YELLOW : n.outcome < 0 ? ChatFormatting.RED
                     : n.outcome > 0 ? ChatFormatting.GREEN : ChatFormatting.WHITE));
         }
         return 1;
@@ -156,6 +176,9 @@ public final class SmartNpcCommands
                 {
                     send(c, Component.literal(cd.getName() + " (colony " + colony.getID() + ")").withStyle(ChatFormatting.GOLD));
                     send(c, Component.literal("Personality: " + rt.personality(cd).describe()));
+                    final var gw = rt.data().goodwill.get(SmartNpcData.citizenKey(colony.getID(), cd.getId()));
+                    send(c, Component.literal("Goodwill: " + (gw == null ? "0% (never thanked)"
+                        : Math.round(gw.current(c.getSource().getLevel().getGameTime()) * 100) + "% (thanked " + gw.total + "x)")));
                     send(c, Component.literal("Work building: " + (cd.getWorkBuilding() == null ? "none"
                         : Component.translatable(cd.getWorkBuilding().getBuildingDisplayName()).getString())));
                     send(c, Component.literal("Knows of " + rt.knowledge().knownNeedCount(colony.getID(), cd.getId()) + " needs, studied "
@@ -174,6 +197,167 @@ public final class SmartNpcCommands
         }
         c.getSource().sendFailure(Component.literal("No citizen named " + name));
         return 0;
+    }
+
+    /** How a citizen judges each recipe its hut holds. */
+    private static int recipes(final CommandContext<CommandSourceStack> c)
+    {
+        final SmartNpcRuntime rt = rt(c);
+        if (rt == null)
+        {
+            return 0;
+        }
+        final String name = StringArgumentType.getString(c, "name").trim();
+        final ICitizenData cd = findCitizen(c, name);
+        if (cd == null || cd.getWorkBuilding() == null)
+        {
+            c.getSource().sendFailure(Component.literal("No working citizen named " + name));
+            return 0;
+        }
+        send(c, Component.literal(cd.getName() + "'s view of the ").withStyle(ChatFormatting.GOLD)
+            .append(Component.translatable(cd.getWorkBuilding().getBuildingDisplayName())).append(Component.literal(" recipes:")));
+        final var list = rt.recipeReview().assess(cd.getColony(), cd.getWorkBuilding(), c.getSource().getLevel().getGameTime());
+        if (list.isEmpty())
+        {
+            send(c, Component.literal("  (no recipes, or nobody works there)").withStyle(ChatFormatting.GRAY));
+        }
+        for (final var a : list)
+        {
+            final ChatFormatting color = switch (a.value())
+            {
+                case NEEDED -> ChatFormatting.GREEN;
+                case LIKED -> ChatFormatting.AQUA;
+                case ACCIDENT -> ChatFormatting.RED;
+                case NEW -> ChatFormatting.GRAY;
+            };
+            send(c, Component.literal("  " + a.name() + ": ").append(Component.literal(a.value().name().toLowerCase()).withStyle(color))
+                .append(Component.literal(" - " + a.reason() + (a.colonistLearned() ? " (learned it myself)" : " (taught by you)")
+                    + String.format(", fondness %.2f", a.fondness())).withStyle(ChatFormatting.GRAY)));
+        }
+        return 1;
+    }
+
+    private static int grievances(final CommandContext<CommandSourceStack> c)
+    {
+        final SmartNpcRuntime rt = rt(c);
+        if (rt == null)
+        {
+            return 0;
+        }
+        final long now = c.getSource().getLevel().getGameTime();
+        boolean any = false;
+        for (final com.kenmunk.smarternpc.data.Grievance g : rt.data().grievances.values())
+        {
+            final IColony colony = IColonyManager.getInstance().getColonyByWorld(g.colonyId, c.getSource().getLevel());
+            final MutableComponent line = Component.empty().append(rt.grievances().describe(colony, g, now));
+            if (g.active())
+            {
+                line.append(com.kenmunk.smarternpc.colony.GrievanceService.buttons(g));
+            }
+            send(c, line);
+            any = true;
+        }
+        if (!any)
+        {
+            send(c, Component.literal("No grievances. They form when two or more colonists share a need that has reached you."));
+        }
+        send(c, Component.literal("Session " + rt.data().session + ". " + rt.data().grievanceBrain.describe()).withStyle(ChatFormatting.GRAY));
+        return 1;
+    }
+
+    private static int grievance(final CommandContext<CommandSourceStack> c, final com.kenmunk.smarternpc.colony.GrievanceService.Response r)
+    {
+        final SmartNpcRuntime rt = rt(c);
+        final net.minecraft.server.level.ServerPlayer player = c.getSource().getPlayer();
+        if (rt == null || player == null)
+        {
+            c.getSource().sendFailure(Component.literal("Players only."));
+            return 0;
+        }
+        send(c, rt.grievances().respond(c.getSource().getLevel(), player, com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "id"), r));
+        return 1;
+    }
+
+    private static int citations(final CommandContext<CommandSourceStack> c)
+    {
+        final SmartNpcRuntime rt = rt(c);
+        if (rt == null)
+        {
+            return 0;
+        }
+        if (rt.data().citations.isEmpty())
+        {
+            send(c, Component.literal("No citations. Guards inspect crafting huts within "
+                + Config.GUARD_INSPECT_RANGE.get() + " blocks of them, about once a day per recipe."));
+        }
+        final long now = c.getSource().getLevel().getGameTime();
+        for (final com.kenmunk.smarternpc.data.Citation ct : rt.data().citations.values())
+        {
+            final MutableComponent line = Component.empty().append(com.kenmunk.smarternpc.colony.Enforcement.describe(ct, now));
+            if (ct.state.open())
+            {
+                line.append(com.kenmunk.smarternpc.colony.Enforcement.buttons(ct));
+            }
+            send(c, line);
+        }
+        send(c, Component.literal(rt.data().licenses.size() + " license(s) granted.").withStyle(ChatFormatting.GRAY));
+        return 1;
+    }
+
+    private static int citation(final CommandContext<CommandSourceStack> c, final boolean takeDown)
+    {
+        final SmartNpcRuntime rt = rt(c);
+        final net.minecraft.server.level.ServerPlayer player = c.getSource().getPlayer();
+        if (rt == null || player == null)
+        {
+            c.getSource().sendFailure(Component.literal("Players only."));
+            return 0;
+        }
+        final int id = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "id");
+        send(c, takeDown ? rt.enforcement().takeDown(c.getSource().getLevel(), player, id)
+            : rt.enforcement().license(c.getSource().getLevel(), player, id));
+        return 1;
+    }
+
+    private static int thank(final CommandContext<CommandSourceStack> c)
+    {
+        final SmartNpcRuntime rt = rt(c);
+        if (rt == null)
+        {
+            return 0;
+        }
+        final String name = StringArgumentType.getString(c, "name").trim();
+        final ICitizenData cd = findCitizen(c, name);
+        if (cd == null)
+        {
+            c.getSource().sendFailure(Component.literal("No citizen named " + name));
+            return 0;
+        }
+        final net.minecraft.server.level.ServerLevel level = cd.getColony().getWorld() instanceof net.minecraft.server.level.ServerLevel l
+            ? l : c.getSource().getLevel();
+        send(c, com.kenmunk.smarternpc.colony.Thanks.thank(rt, level, c.getSource().getPlayer(), cd));
+        return 1;
+    }
+
+    /** Exact name first, then a prefix; the nearest colony to the command source wins ties. */
+    private static ICitizenData findCitizen(final CommandContext<CommandSourceStack> c, final String name)
+    {
+        ICitizenData prefix = null;
+        for (final IColony colony : IColonyManager.getInstance().getAllColonies())
+        {
+            for (final ICitizenData cd : colony.getCitizenManager().getCitizens())
+            {
+                if (cd.getName().equalsIgnoreCase(name))
+                {
+                    return cd;
+                }
+                if (prefix == null && cd.getName().toLowerCase().startsWith(name.toLowerCase()))
+                {
+                    prefix = cd;
+                }
+            }
+        }
+        return prefix;
     }
 
     private static int feedback(final CommandContext<CommandSourceStack> c, final DecisionService.PlayerVerdict verdict)
@@ -207,6 +391,7 @@ public final class SmartNpcCommands
             return 0;
         }
         send(c, Component.literal(rt.data().brain.describe()));
+        send(c, Component.literal(rt.data().grievanceBrain.describe()));
         return 1;
     }
 
@@ -218,6 +403,7 @@ public final class SmartNpcCommands
             return 0;
         }
         rt.data().brain.resetNetwork();
+        rt.data().grievanceBrain.resetNetwork();
         rt.data().setDirty();
         send(c, Component.literal("Brain reset to the heuristic prior. " + rt.data().brain.describe()));
         return 1;

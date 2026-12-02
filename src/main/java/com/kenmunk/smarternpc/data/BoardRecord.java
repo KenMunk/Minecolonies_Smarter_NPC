@@ -25,6 +25,8 @@ public final class BoardRecord
     /** The colony journal's lectern near the board, if the player placed one. */
     @javax.annotation.Nullable
     public BlockPos lecternPos;
+    /** Chiseled bookshelves near the board: the colony library, where full volumes are kept. Nearest first. */
+    public final List<BlockPos> shelves = new ArrayList<>();
 
     public BoardRecord(final String dimension, final BlockPos anchor, final int colonyId)
     {
@@ -62,6 +64,9 @@ public final class BoardRecord
         {
             t.put("lectern", NbtUtils.writeBlockPos(lecternPos));
         }
+        final ListTag shelfList = new ListTag();
+        shelves.forEach(p -> shelfList.add(NbtUtils.writeBlockPos(p)));
+        t.put("shelves", shelfList);
         final ListTag slotList = new ListTag();
         for (final BlockPos p : slots)
         {
@@ -89,6 +94,11 @@ public final class BoardRecord
         {
             holder.put("p", slot);
             NbtUtils.readBlockPos(holder, "p").ifPresent(b.slots::add);
+        }
+        for (final Tag shelf : t.getList("shelves", Tag.TAG_INT_ARRAY))
+        {
+            holder.put("p", shelf);
+            NbtUtils.readBlockPos(holder, "p").ifPresent(b.shelves::add);
         }
         for (final Tag a : t.getList("assigned", Tag.TAG_COMPOUND))
         {

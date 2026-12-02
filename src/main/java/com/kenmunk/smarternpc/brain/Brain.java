@@ -10,13 +10,25 @@ import java.util.Optional;
 import java.util.Random;
 
 /**
- * The world's shared decision brain: scorer network, decision ledger, replay buffer and trainer, saved
- * together as one byte blob.
+ * A shared decision brain: scorer network, decision ledger, replay buffer and trainer, saved together as one byte
+ * blob. There is one per kind of decision ({@link Spec}): the craft-or-acquire brain and the mass-demand
+ * (grievance) brain learn separately.
  */
 public final class Brain
 {
     private static final int BLOB_VERSION = 1;
-    private static final int[] LAYERS = {CraftFeatures.SIZE, 24, 12, 1};
+
+    /**
+     * What a brain decides about: its feature layout (a saved brain with another version starts fresh) and network shape.
+     */
+    public record Spec(String name, int featureVersion, int[] layers)
+    {
+    }
+
+    public static final Spec CRAFT = new Spec("craft-or-acquire", CraftFeatures.VERSION, new int[] {CraftFeatures.SIZE, 24, 12, 1});
+    public static final Spec GRIEVANCE = new Spec("mass-demand", GrievanceFeatures.VERSION, new int[] {GrievanceFeatures.SIZE, 16, 8, 1});
+
+    private final Spec spec;
 
     private final TrainingConfig cfg = TrainingConfig.defaults();
     private final Random rng = new Random();
@@ -27,8 +39,9 @@ public final class Brain
     private long samplesLearned;
     private double lastLoss;
 
-    private Brain(final Mlp net, final ReplayBuffer replay, final DecisionLedger ledger, final long samplesLearned)
+    private Brain(final Spec spec, final Mlp net, final ReplayBuffer replay, final DecisionLedger ledger, final long samplesLearned)
     {
+        this.spec = spec;
         this.scorer = new CandidateScorer(net);
         this.replay = replay;
         this.ledger = ledger;
@@ -38,8 +51,18 @@ public final class Brain
 
     public static Brain fresh()
     {
-        return new Brain(new Mlp(System.nanoTime(), LAYERS), new ReplayBuffer(2048),
+        return fresh(CRAFT);
+    }
+
+    public static Brain fresh(final Spec spec)
+    {
+        return new Brain(spec, new Mlp(System.nanoTime(), spec.layers()), new ReplayBuffer(2048),
             new DecisionLedger(TrainingConfig.defaults().rewardClip()), 0);
+    }
+
+    public Spec spec()
+    {
+        return spec;
     }
 
     public CandidateScorer scorer()
@@ -93,7 +116,7 @@ public final class Brain
     /** Back to a blank network on top of the heuristic. Open decisions are kept. */
     public void resetNetwork()
     {
-        scorer.setNet(new Mlp(System.nanoTime(), LAYERS));
+        scorer.setNet(new Mlp(System.nanoTime(), spec.layers()));
         replay.clear();
         samplesLearned = 0;
         lastLoss = 0;
@@ -101,7 +124,7 @@ public final class Brain
 
     public String describe()
     {
-        return scorer.net() + ", samples learned " + samplesLearned + ", replay " + replay.size() + "/" + replay.capacity()
+        return spec.name() + " " + scorer.net() + ", samples learned " + samplesLearned + ", replay " + replay.size() + "/" + replay.capacity()
             + ", open decisions " + ledger.openCount() + String.format(", last loss %.4f", lastLoss);
     }
 
@@ -115,7 +138,7 @@ public final class Brain
             try (DataOutputStream out = new DataOutputStream(bytes))
             {
                 out.writeInt(BLOB_VERSION);
-                out.writeInt(CraftFeatures.VERSION);
+                out.writeInt(spec.featureVersion());
                 out.writeLong(samplesLearned);
                 scorer.net().write(out);
                 replay.write(out);
@@ -132,25 +155,34 @@ public final class Brain
     /** @return the saved brain, or a fresh one if the blob is missing, corrupt, or from an older feature layout */
     public static Brain fromBytes(final byte[] blob)
     {
+        return fromBytes(blob, CRAFT);
+    }
+
+    public static Brain fromBytes(final byte[] blob, final Spec spec)
+    {
         if (blob == null || blob.length == 0)
         {
-            return fresh();
+            return fresh(spec);
         }
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(blob)))
         {
-            if (in.readInt() != BLOB_VERSION || in.readInt() != CraftFeatures.VERSION)
+            if (in.readInt() != BLOB_VERSION || in.readInt() != spec.featureVersion())
             {
-                return fresh();
+                return fresh(spec);
             }
             final long learned = in.readLong();
             final Mlp net = Mlp.read(in);
             final ReplayBuffer replay = ReplayBuffer.read(in);
             final DecisionLedger ledger = DecisionLedger.read(in, TrainingConfig.defaults().rewardClip());
-            return new Brain(net, replay, ledger, learned);
+            if (net.inputSize() != spec.layers()[0])
+            {
+                return fresh(spec);
+            }
+            return new Brain(spec, net, replay, ledger, learned);
         }
         catch (final IOException | RuntimeException e)
         {
-            return fresh();
+            return fresh(spec);
         }
     }
 }

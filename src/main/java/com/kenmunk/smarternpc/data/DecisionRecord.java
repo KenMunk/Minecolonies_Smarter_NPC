@@ -34,6 +34,17 @@ public final class DecisionRecord
     public boolean closed;
     public boolean playerRated;
     public boolean undone;
+    /** The player thanked the citizen for this decision (counted once). */
+    public boolean thanked;
+    /** The learner has judged the recipe's value for itself (see RecipeReview). */
+    public boolean selfRated;
+    /** The need's outcome has been rewarded (the decision may stay open for review afterwards). */
+    public boolean outcomeKnown;
+    /** Revoked by a guard enforcing the guild charter. */
+    public boolean revoked;
+    /** Colonists who rated this learning, and the sum of their ratings in [-1, 1] each. */
+    public final java.util.Set<Integer> raters = new java.util.LinkedHashSet<>();
+    public double peerSum;
 
     public DecisionRecord(final long id, final int colonyId, final int citizenId, final String citizenName, final int needId,
         final boolean learn, @Nullable final UUID recipeId, final BlockPos building, final String recipeName,
@@ -76,6 +87,12 @@ public final class DecisionRecord
         t.putBoolean("closed", closed);
         t.putBoolean("rated", playerRated);
         t.putBoolean("undone", undone);
+        t.putBoolean("thanked", thanked);
+        t.putBoolean("selfRated", selfRated);
+        t.putBoolean("outcomeKnown", outcomeKnown);
+        t.putBoolean("revoked", revoked);
+        t.putIntArray("raters", raters.stream().mapToInt(Integer::intValue).toArray());
+        t.putDouble("peerSum", peerSum);
         return t;
     }
 
@@ -88,6 +105,15 @@ public final class DecisionRecord
         d.closed = t.getBoolean("closed");
         d.playerRated = t.getBoolean("rated");
         d.undone = t.getBoolean("undone");
+        d.thanked = t.getBoolean("thanked");
+        d.selfRated = t.getBoolean("selfRated");
+        d.outcomeKnown = t.getBoolean("outcomeKnown");
+        d.revoked = t.getBoolean("revoked");
+        for (final int r : t.getIntArray("raters"))
+        {
+            d.raters.add(r);
+        }
+        d.peerSum = t.getDouble("peerSum");
         return d;
     }
 }

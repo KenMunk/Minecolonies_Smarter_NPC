@@ -25,6 +25,16 @@ public record Personality(double curiosity, double diligence, double helpfulness
         return (rng.nextDouble() + rng.nextDouble()) / 2.0;
     }
 
+    /**
+     * The same person after feeling appreciated: goodwill in [0, 1] makes them more helpful and diligent (and so
+     * more polite in chat), closing part of the gap to 1.
+     */
+    public Personality warmedBy(final double goodwill)
+    {
+        final double g = Math.max(0, Math.min(1, goodwill));
+        return new Personality(curiosity, diligence + 0.2 * g * (1 - diligence), helpfulness + 0.3 * g * (1 - helpfulness), conservatism);
+    }
+
     /** Softmax temperature: curious citizens explore, conservative ones exploit. */
     public double temperature()
     {

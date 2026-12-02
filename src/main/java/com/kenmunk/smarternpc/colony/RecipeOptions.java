@@ -121,6 +121,12 @@ public final class RecipeOptions
                 {
                     continue;
                 }
+                if (!Charter.mayLearn(building.getColony(), building, module, recipe))
+                {
+                    SmarterNpc.LOGGER.debug("[smarternpc] {} may not learn {}: outside the hut's trade", building.getBuildingDisplayName(),
+                        recipe.getPrimaryOutput().getHoverName().getString());
+                    continue;
+                }
                 final IRecipeStorage storage = toStorage(recipe, citizen, building, stock);
                 if (storage == null)
                 {

@@ -23,6 +23,14 @@ public final class SmartNpcData extends SavedData
     private static final String NAME = "smarternpc";
 
     public Brain brain = Brain.fresh();
+    /** The second network: mass-demand decisions (wait, petition, protest). */
+    public Brain grievanceBrain = Brain.fresh(Brain.GRIEVANCE);
+    /** Incremented every time the server (world) starts: "sessions" for grievances. */
+    public int session;
+    public int nextGrievanceId = 1;
+    public final Map<Integer, Grievance> grievances = new LinkedHashMap<>();
+    /** colonyId -> {protests held, protests whose need was then met} */
+    public final Map<Integer, int[]> protestRecord = new LinkedHashMap<>();
     public int nextNeedId = 1;
     public final Map<Integer, NeedRecord> needs = new LinkedHashMap<>();
     public int nextNoteId = 1;
@@ -34,6 +42,16 @@ public final class SmartNpcData extends SavedData
     public final Map<String, BoardRecord> boards = new LinkedHashMap<>();
     /** colonyId -> {day, learnedThatDay} */
     public final Map<Integer, long[]> learnCounter = new LinkedHashMap<>();
+    /** citizenKey -> how appreciated the citizen feels */
+    public final Map<String, Goodwill> goodwill = new LinkedHashMap<>();
+    /** "journal:colony:citizen" or "colony:colonyId" -> volumes started so far */
+    public final Map<String, Integer> volumes = new LinkedHashMap<>();
+    /** "colony|building|recipe" -> {last used tick (-1 = never), times used, first seen tick} */
+    public final Map<String, long[]> recipeUse = new LinkedHashMap<>();
+    public int nextCitationId = 1;
+    public final Map<Integer, Citation> citations = new LinkedHashMap<>();
+    /** Citation keys (hut + recipe) the player licensed: guards leave them alone. */
+    public final java.util.Set<String> licenses = new java.util.LinkedHashSet<>();
 
     public static SmartNpcData get(final MinecraftServer server)
     {
@@ -54,6 +72,18 @@ public final class SmartNpcData extends SavedData
     public List<LearnedRecipe> learnedBy(final int colonyId, final int citizenId)
     {
         return learned.computeIfAbsent(citizenKey(colonyId, citizenId), k -> new ArrayList<>());
+    }
+
+    public Goodwill goodwillOf(final int colonyId, final int citizenId)
+    {
+        return goodwill.computeIfAbsent(citizenKey(colonyId, citizenId), k -> new Goodwill());
+    }
+
+    /** Starts a new volume and returns its number (1 for the first). */
+    public int nextVolume(final String key)
+    {
+        setDirty();
+        return volumes.merge(key, 1, Integer::sum);
     }
 
     /** @return true if the colony may learn another recipe today, counting it if so */
@@ -79,6 +109,15 @@ public final class SmartNpcData extends SavedData
     {
         tag.putByteArray("brain", brain.toBytes());
         tag.putInt("nextNeed", nextNeedId);
+        tag.putByteArray("grievanceBrain", grievanceBrain.toBytes());
+        tag.putInt("session", session);
+        tag.putInt("nextGrievance", nextGrievanceId);
+        final ListTag grievanceList = new ListTag();
+        grievances.values().forEach(g -> grievanceList.add(g.save()));
+        tag.put("grievances", grievanceList);
+        final CompoundTag pr = new CompoundTag();
+        protestRecord.forEach((k, v) -> pr.putIntArray(String.valueOf(k), v));
+        tag.put("protestRecord", pr);
 
         final ListTag needList = new ListTag();
         needs.values().forEach(n -> needList.add(n.save()));
@@ -108,6 +147,23 @@ public final class SmartNpcData extends SavedData
         final CompoundTag counter = new CompoundTag();
         learnCounter.forEach((colony, c) -> counter.putLongArray(String.valueOf(colony), c));
         tag.put("learnCounter", counter);
+
+        final CompoundTag gw = new CompoundTag();
+        goodwill.forEach((k, g) -> gw.put(k, g.save()));
+        tag.put("goodwill", gw);
+        final CompoundTag vol = new CompoundTag();
+        volumes.forEach(vol::putInt);
+        tag.put("volumes", vol);
+        final CompoundTag use = new CompoundTag();
+        recipeUse.forEach(use::putLongArray);
+        tag.put("recipeUse", use);
+        tag.putInt("nextCitation", nextCitationId);
+        final ListTag citationList = new ListTag();
+        citations.values().forEach(c -> citationList.add(c.save()));
+        tag.put("citations", citationList);
+        final ListTag licenseList = new ListTag();
+        licenses.forEach(l -> licenseList.add(net.minecraft.nbt.StringTag.valueOf(l)));
+        tag.put("licenses", licenseList);
         return tag;
     }
 
@@ -116,6 +172,26 @@ public final class SmartNpcData extends SavedData
         final SmartNpcData d = new SmartNpcData();
         d.brain = Brain.fromBytes(tag.getByteArray("brain"));
         d.nextNeedId = Math.max(1, tag.getInt("nextNeed"));
+        d.grievanceBrain = Brain.fromBytes(tag.getByteArray("grievanceBrain"), Brain.GRIEVANCE);
+        d.session = tag.getInt("session");
+        d.nextGrievanceId = Math.max(1, tag.getInt("nextGrievance"));
+        for (final Tag t : tag.getList("grievances", Tag.TAG_COMPOUND))
+        {
+            final Grievance g = Grievance.load((CompoundTag) t);
+            d.grievances.put(g.id, g);
+        }
+        final CompoundTag pr = tag.getCompound("protestRecord");
+        for (final String key : pr.getAllKeys())
+        {
+            try
+            {
+                d.protestRecord.put(Integer.parseInt(key), pr.getIntArray(key));
+            }
+            catch (final NumberFormatException ignored)
+            {
+                // skip
+            }
+        }
         for (final Tag t : tag.getList("needs", Tag.TAG_COMPOUND))
         {
             final NeedRecord n = NeedRecord.load((CompoundTag) t);
@@ -158,6 +234,36 @@ public final class SmartNpcData extends SavedData
             {
                 // skip a corrupt entry
             }
+        }
+        final CompoundTag gw = tag.getCompound("goodwill");
+        for (final String key : gw.getAllKeys())
+        {
+            d.goodwill.put(key, Goodwill.load(gw.getCompound(key)));
+        }
+        final CompoundTag use = tag.getCompound("recipeUse");
+        for (final String key : use.getAllKeys())
+        {
+            final long[] u = use.getLongArray(key);
+            if (u.length == 3)
+            {
+                d.recipeUse.put(key, u);
+            }
+        }
+        d.nextCitationId = Math.max(1, tag.getInt("nextCitation"));
+        for (final Tag t : tag.getList("citations", Tag.TAG_COMPOUND))
+        {
+            final Citation c = Citation.load((CompoundTag) t);
+            d.citations.put(c.id, c);
+        }
+        final ListTag licenseList = tag.getList("licenses", Tag.TAG_STRING);
+        for (int i = 0; i < licenseList.size(); i++)
+        {
+            d.licenses.add(licenseList.getString(i));
+        }
+        final CompoundTag vol = tag.getCompound("volumes");
+        for (final String key : vol.getAllKeys())
+        {
+            d.volumes.put(key, vol.getInt(key));
         }
         return d;
     }

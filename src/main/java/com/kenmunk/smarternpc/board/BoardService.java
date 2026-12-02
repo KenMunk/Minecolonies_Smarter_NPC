@@ -8,6 +8,7 @@ import com.kenmunk.smarternpc.data.SmartNpcData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChiseledBookShelfBlockEntity;
 import net.minecraft.world.level.block.entity.LecternBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
@@ -116,6 +117,7 @@ public final class BoardService
         final int r = Config.BOARD_SLOT_RADIUS.get();
         final List<BlockPos> found = new ArrayList<>();
         BlockPos lectern = null;
+        final List<BlockPos> shelves = new ArrayList<>();
         for (final BlockPos p : BlockPos.betweenClosed(board.anchor.offset(-r, -r, -r), board.anchor.offset(r, r, r)))
         {
             if (p.equals(board.anchor) || !level.isLoaded(p))
@@ -127,6 +129,10 @@ public final class BoardService
             {
                 lectern = p.immutable();
             }
+            if (level.getBlockEntity(p) instanceof ChiseledBookShelfBlockEntity)
+            {
+                shelves.add(p.immutable());
+            }
             if (level.getBlockEntity(p) instanceof SignBlockEntity sign)
             {
                 final BlockPos pos = p.immutable();
@@ -137,6 +143,9 @@ public final class BoardService
             }
         }
         board.lecternPos = lectern;
+        shelves.sort(Comparator.comparingDouble(p -> p.distSqr(board.anchor)));
+        board.shelves.clear();
+        board.shelves.addAll(shelves);
         found.sort(Comparator.comparingDouble(p -> p.distSqr(board.anchor)));
         board.slots.clear();
         board.slots.addAll(found);
@@ -162,6 +171,22 @@ public final class BoardService
             if (n != null && pos.equals(n.signPos))
             {
                 n.signPos = null;
+            }
+        }
+        else if (a.kind() == SignAssignment.Kind.PETITION)
+        {
+            final com.kenmunk.smarternpc.data.Grievance g = data.grievances.get(a.needId());
+            if (g != null && pos.equals(g.signPos))
+            {
+                g.signPos = null;
+            }
+        }
+        else if (a.kind() == SignAssignment.Kind.NOTICE)
+        {
+            final com.kenmunk.smarternpc.data.Citation c = data.citations.get(a.needId());
+            if (c != null && pos.equals(c.signPos))
+            {
+                c.signPos = null;
             }
         }
     }
@@ -273,6 +298,62 @@ public final class BoardService
             return false;
         }
         board.assignments.put(slot, SignAssignment.canMake(colonyId, building));
+        writeSign(level, slot, text, true);
+        data.setDirty();
+        return true;
+    }
+
+    /**
+     * Posts (or updates) a guard's [Notice] for a citation. Uses a free slot, or one holding a finished need.
+     *
+     * @return false if the board has no room
+     */
+    public static boolean postNotice(final ServerLevel level, final BoardRecord board, final com.kenmunk.smarternpc.data.Citation c,
+        final SignText text, final SmartNpcData data)
+    {
+        if (c.signPos != null && board.assignments.containsKey(c.signPos))
+        {
+            writeSign(level, c.signPos, text, true);
+            return true;
+        }
+        BlockPos slot = firstFreeSlot(board);
+        if (slot == null)
+        {
+            slot = evictable(board, data, false);
+            if (slot == null)
+            {
+                return false;
+            }
+            releaseNeedSign(data, slot, board.assignments.remove(slot));
+        }
+        board.assignments.put(slot, SignAssignment.notice(c.colonyId, c.id, c.building));
+        c.signPos = slot;
+        writeSign(level, slot, text, true);
+        data.setDirty();
+        return true;
+    }
+
+    /** Posts (or updates) a grievance's [Petition]. Uses a free slot, or one holding a finished need. */
+    public static boolean postPetition(final ServerLevel level, final BoardRecord board, final com.kenmunk.smarternpc.data.Grievance g,
+        final SignText text, final SmartNpcData data)
+    {
+        if (g.signPos != null && board.assignments.containsKey(g.signPos))
+        {
+            writeSign(level, g.signPos, text, true);
+            return true;
+        }
+        BlockPos slot = firstFreeSlot(board);
+        if (slot == null)
+        {
+            slot = evictable(board, data, true);
+            if (slot == null)
+            {
+                return false;
+            }
+            releaseNeedSign(data, slot, board.assignments.remove(slot));
+        }
+        board.assignments.put(slot, SignAssignment.petition(g.colonyId, g.id));
+        g.signPos = slot;
         writeSign(level, slot, text, true);
         data.setDirty();
         return true;
