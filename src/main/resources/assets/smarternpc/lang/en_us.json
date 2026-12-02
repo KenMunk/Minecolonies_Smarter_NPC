@@ -1,0 +1,20 @@
+{
+  "smarternpc.chat.ask.0": "%1$s. Need %2$s %3$s for the %4$s. Can your hut make it?",
+  "smarternpc.chat.ask.1": "%1$s, could your hut make %2$s %3$s? The %4$s needs them.",
+  "smarternpc.chat.ask.2": "Excuse me, %1$s, do you think your workshop could make %2$s %3$s? The %4$s really needs them.",
+  "smarternpc.chat.broadcast.0": "Anyone got %1$s %2$s? %3$s needs them.",
+  "smarternpc.chat.broadcast.1": "Does anyone have %1$s %2$s? The %3$s needs them.",
+  "smarternpc.chat.broadcast.2": "Sorry to bother everyone. Could anyone help with %1$s %2$s for the %3$s?",
+  "smarternpc.chat.claim.0": "Fine. I'll learn %1$s at the %2$s.",
+  "smarternpc.chat.claim.1": "I'll learn to make %1$s at the %2$s.",
+  "smarternpc.chat.claim.2": "Happy to help! I'll learn to make %1$s at the %2$s.",
+  "smarternpc.chat.thanks.0": "Got the %2$s. Thanks, %1$s.",
+  "smarternpc.chat.thanks.1": "Thanks, %1$s! The %2$s arrived.",
+  "smarternpc.chat.thanks.2": "Thank you so much, %1$s! The %2$s made all the difference.",
+  "smarternpc.chat.posted.0": "Posted it on the board: %1$s %2$s (#%3$s).",
+  "smarternpc.chat.posted.1": "I put a note on the board for %1$s %2$s (#%3$s).",
+  "smarternpc.chat.posted.2": "I've posted a request on the board for %1$s %2$s (#%3$s), in case anyone can help.",
+  "smarternpc.chat.notes.0": "My notes: %1$s",
+  "smarternpc.chat.notes.1": "According to my notes: %1$s",
+  "smarternpc.chat.notes.2": "This might help, from my journal: %1$s"
+}
