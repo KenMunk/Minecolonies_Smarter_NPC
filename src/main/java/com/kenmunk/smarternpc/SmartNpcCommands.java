@@ -62,6 +62,7 @@ public final class SmartNpcCommands
             .then(Commands.literal("brain")
                 .then(Commands.literal("info").executes(SmartNpcCommands::brainInfo))
                 .then(Commands.literal("reset").requires(s -> s.hasPermission(2)).executes(SmartNpcCommands::brainReset))));
+        FeatureCommands.register(d);
     }
 
     private static SmartNpcRuntime rt(final CommandContext<CommandSourceStack> c)
@@ -392,6 +393,11 @@ public final class SmartNpcCommands
         }
         send(c, Component.literal(rt.data().brain.describe()));
         send(c, Component.literal(rt.data().grievanceBrain.describe()));
+        send(c, Component.literal(rt.data().careerBrain.describe()));
+        send(c, Component.literal(rt.data().crewBrain.describe()));
+        send(c, Component.literal(rt.data().musterBrain.describe()));
+        send(c, Component.literal("Personal preference networks: " + rt.data().careers.size() + " citizens, "
+            + rt.data().relationships.size() + " relationships"));
         return 1;
     }
 

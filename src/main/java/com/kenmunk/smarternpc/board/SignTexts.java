@@ -82,6 +82,36 @@ public final class SignTexts
             Component.literal(fit(status, LINE_CHARS)).withStyle(ChatFormatting.DARK_GRAY));
     }
 
+    /** An opening: [Hiring] / hut / job / applicants. */
+    public static SignText hiring(final String hutKey, final String job, final int applicants)
+    {
+        return lines(DyeColor.BLACK, false,
+            keyword("[Hiring]", ChatFormatting.DARK_AQUA),
+            Component.translatable(hutKey),
+            Component.literal(fit(job, LINE_CHARS)),
+            Component.literal(applicants == 1 ? "1 applicant" : applicants + " applicants").withStyle(ChatFormatting.DARK_GRAY));
+    }
+
+    /** A worker looking for its calling: [Seeking] / name / "job, wants" / calling. */
+    public static SignText seeking(final String name, final String job, final String calling)
+    {
+        return lines(DyeColor.BLACK, false,
+            keyword("[Seeking]", ChatFormatting.DARK_PURPLE),
+            Component.literal(fit(name, LINE_CHARS)),
+            Component.literal(fit(job + ", wants", LINE_CHARS)),
+            Component.literal(fit(calling, LINE_CHARS)));
+    }
+
+    /** A builder's crew: [Crew] / builder / hands (or volunteers while offering) / wage or job size. */
+    public static SignText crew(final String builder, final String hands, final String terms)
+    {
+        return lines(DyeColor.BLACK, false,
+            keyword("[Crew]", ChatFormatting.GOLD),
+            Component.literal(fit(builder, LINE_CHARS)),
+            Component.literal(fit(hands, LINE_CHARS)),
+            Component.literal(fit(terms, LINE_CHARS)).withStyle(ChatFormatting.DARK_GRAY));
+    }
+
     public static SignText blank()
     {
         return new SignText();

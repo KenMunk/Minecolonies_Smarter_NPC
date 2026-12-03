@@ -20,6 +20,9 @@ public final class Config
     public static final ModConfigSpec.IntValue MAX_NEED_SIGNS_PER_BUILDING;
     public static final ModConfigSpec.DoubleValue CAN_MAKE_BOARD_SHARE;
     public static final ModConfigSpec.IntValue VISIT_TIMEOUT_TICKS;
+    public static final ModConfigSpec.BooleanValue NPC_SIGNS;
+    public static final ModConfigSpec.IntValue MAX_BOARD_SIGNS;
+    public static final ModConfigSpec.IntValue CREW_OFFER_TICKS;
     public static final ModConfigSpec.BooleanValue DEBUG_LOG;
     public static final ModConfigSpec.BooleanValue GUILD_CHARTER;
     public static final ModConfigSpec.IntValue GUARD_INSPECT_RANGE;
@@ -33,6 +36,46 @@ public final class Config
     public static final ModConfigSpec.IntValue PROTEST_DURATION_TICKS;
     public static final ModConfigSpec.IntValue PROMISE_TICKS;
     public static final ModConfigSpec.IntValue COUNCIL_INTERVAL_TICKS;
+
+    public enum Careers
+    {
+        OFF, ADVISE, AUTO
+    }
+
+    public static final ModConfigSpec.EnumValue<Careers> CAREERS;
+    public static final ModConfigSpec.DoubleValue APPRENTICE_XP_PER_PRACTICE;
+    public static final ModConfigSpec.IntValue MAX_APPRENTICES_PER_MASTER;
+    public static final ModConfigSpec.IntValue MIN_TRIAL_DAYS;
+    public static final ModConfigSpec.IntValue HIRING_WINDOW_TICKS;
+    public static final ModConfigSpec.IntValue MIN_TENURE_DAYS;
+    public static final ModConfigSpec.IntValue DISCONTENT_DAYS;
+    public static final ModConfigSpec.IntValue NOTICE_TICKS;
+    public static final ModConfigSpec.IntValue RETENTION_TICKS;
+    public static final ModConfigSpec.IntValue MAX_QUITS_PER_DAY;
+    public static final ModConfigSpec.IntValue CAREER_DECISION_TICKS;
+
+    public static final ModConfigSpec.BooleanValue CREWS;
+    public static final ModConfigSpec.BooleanValue TRAVELERS_MAY_WORK;
+    public static final ModConfigSpec.IntValue LARGE_BUILD_RESOURCES;
+    public static final ModConfigSpec.IntValue MAX_CREW;
+    public static final ModConfigSpec.IntValue MAX_CREWS_PER_COLONY;
+    public static final ModConfigSpec.DoubleValue MAX_CREW_SPEEDUP;
+    public static final ModConfigSpec.IntValue CONTRACT_DAYS;
+    public static final ModConfigSpec.DoubleValue WAGE_SHARE;
+    public static final ModConfigSpec.DoubleValue CREW_RECRUIT_DISCOUNT;
+
+    public static final ModConfigSpec.BooleanValue MILITIA;
+    public static final ModConfigSpec.BooleanValue TRAVELERS_MAY_ENLIST;
+    public static final ModConfigSpec.IntValue MAX_MILITIA_PER_GUARD;
+    public static final ModConfigSpec.DoubleValue MAX_MILITIA_SHARE;
+    public static final ModConfigSpec.IntValue MUSTER_RANGE;
+    public static final ModConfigSpec.IntValue MILITIA_LEASH;
+    public static final ModConfigSpec.DoubleValue MILITIA_DAMAGE_FACTOR;
+    public static final ModConfigSpec.DoubleValue WEAPON_LOSS_CHANCE;
+    public static final ModConfigSpec.DoubleValue HAZARD_PAY_SHARE;
+    public static final ModConfigSpec.DoubleValue TRAVELER_HAZARD_PAY_SHARE;
+    public static final ModConfigSpec.IntValue HAZARD_PAY_GRACE_TICKS;
+    public static final ModConfigSpec.DoubleValue MILITIA_RECRUIT_DISCOUNT;
 
     static
     {
@@ -66,6 +109,11 @@ public final class Config
             .defineInRange("canMakeBoardShare", 0.34, 0.0, 1.0);
         VISIT_TIMEOUT_TICKS = b.comment("A citizen gives up walking to the board after this many ticks.")
             .defineInRange("visitTimeoutTicks", 1200, 100, 12000);
+        NPC_SIGNS = b.comment("Colonists who find no free slot on a board put up a new sign there (a sign item from their inventory or hut;",
+                "they request one through MineColonies' request system when they have none).")
+            .define("npcSigns", true);
+        MAX_BOARD_SIGNS = b.comment("Most signs a board may have (yours included) before colonists stop adding more.")
+            .defineInRange("maxBoardSigns", 16, 1, 64);
         b.pop();
 
         b.push("chat");
@@ -110,6 +158,59 @@ public final class Config
             .defineInRange("promiseTicks", 24000, 1200, 240000);
         COUNCIL_INTERVAL_TICKS = b.comment("How often colonists sharing a grievance talk it over (and vote).")
             .defineInRange("councilIntervalTicks", 6000, 600, 72000);
+        b.pop();
+
+        b.push("careers");
+        CAREERS = b.comment("Callings and apprenticeship. OFF: vanilla hiring, nothing else. ADVISE: preferences, apprenticeship, hiring by fit",
+                "and complaints, but never quits on its own. AUTO: may also give notice, within the limits below.")
+            .defineEnum("careers", Careers.AUTO);
+        APPRENTICE_XP_PER_PRACTICE = b.comment("Base XP an apprentice (or crew helper) earns per 200 ticks of practice, before MineColonies' modifiers.")
+            .defineInRange("apprenticeXpPerPractice", 1.0, 0.0, 100.0);
+        MAX_APPRENTICES_PER_MASTER = b.defineInRange("maxApprenticesPerMaster", 1, 1, 8);
+        MIN_TRIAL_DAYS = b.comment("Days an apprentice gives a trade before reconsidering.").defineInRange("minTrialDays", 2, 0, 30);
+        HIRING_WINDOW_TICKS = b.comment("How long an opening in an auto-hire hut collects applicants before someone is hired, counted from when",
+                "its [Hiring] sign goes up (or from the opening, when the colony has no board).")
+            .defineInRange("hiringWindowTicks", 2400, 200, 48000);
+        MIN_TENURE_DAYS = b.comment("Days in a job before discontent can start.").defineInRange("minTenureDays", 3, 0, 60);
+        DISCONTENT_DAYS = b.comment("Days of low satisfaction before a worker acts on it.").defineInRange("discontentDays", 3, 1, 60);
+        NOTICE_TICKS = b.comment("Notice period before a colonist leaves its job.").defineInRange("noticeTicks", 24000, 1200, 240000);
+        RETENTION_TICKS = b.comment("How long a colonist who was paid to stay stays signed on.").defineInRange("retentionTicks", 120000, 1200, 2400000);
+        MAX_QUITS_PER_DAY = b.comment("Most colonists per colony who may leave their jobs in one day.").defineInRange("maxQuitsPerDay", 1, 0, 50);
+        CAREER_DECISION_TICKS = b.comment("How long a career decision collects feedback before it is learned from.")
+            .defineInRange("careerDecisionTicks", 72000, 1200, 720000);
+        b.pop();
+
+        b.push("crews");
+        CREWS = b.comment("Builders may hire jobless colonists (and travelers) as a paid crew on large builds.").define("crews", true);
+        TRAVELERS_MAY_WORK = b.define("travelersMayWork", true);
+        LARGE_BUILD_RESOURCES = b.comment("Smallest work order (total resources) a builder will hire a crew for.")
+            .defineInRange("largeBuildResources", 1000, 0, 1000000);
+        MAX_CREW = b.defineInRange("maxCrew", 3, 1, 3);
+        CREW_OFFER_TICKS = b.comment("How long a builder's [Crew] offer collects volunteers (from the board and chat) before it decides.")
+            .defineInRange("crewOfferTicks", 2400, 200, 48000);
+        MAX_CREWS_PER_COLONY = b.defineInRange("maxCrewsPerColony", 2, 1, 20);
+        MAX_CREW_SPEEDUP = b.comment("Cap on the crew speed multiplier.").defineInRange("maxCrewSpeedup", 2.0, 1.0, 5.0);
+        CONTRACT_DAYS = b.comment("Days of wages a builder requests at a time.").defineInRange("contractDays", 2, 1, 10);
+        WAGE_SHARE = b.comment("A day's wage as a share of the helper's recruit price.").defineInRange("wageShare", 0.1, 0.0, 1.0);
+        CREW_RECRUIT_DISCOUNT = b.comment("Recruit price reduction per paid crew day, for travelers.").defineInRange("crewRecruitDiscount", 0.1, 0.0, 1.0);
+        b.pop();
+
+        b.push("militia");
+        MILITIA = b.comment("During raids, guards may call up jobless colonists (armed from the warehouse) and enlist travelers.").define("militia", true);
+        TRAVELERS_MAY_ENLIST = b.define("travelersMayEnlist", true);
+        MAX_MILITIA_PER_GUARD = b.comment("Jobless colonists and travelers together, per guard.").defineInRange("maxMilitiaPerGuard", 2, 1, 2);
+        MAX_MILITIA_SHARE = b.comment("Largest share of the colony's jobless adults under arms at once.").defineInRange("maxMilitiaShare", 0.5, 0.0, 1.0);
+        MUSTER_RANGE = b.comment("Volunteers' homes (or the tavern) must be this close to the guard's post.").defineInRange("musterRange", 64, 8, 256);
+        MILITIA_LEASH = b.comment("How far militia go from their guard to fight.").defineInRange("militiaLeash", 16, 4, 64);
+        MILITIA_DAMAGE_FACTOR = b.comment("Share of the guard damage formula an untrained hand deals.").defineInRange("militiaDamageFactor", 0.75, 0.1, 2.0);
+        WEAPON_LOSS_CHANCE = b.comment("Chance each warehouse weapon is lost (destroyed) when the militia stand down.")
+            .defineInRange("weaponLossChance", 0.30, 0.0, 1.0);
+        HAZARD_PAY_SHARE = b.comment("A jobless colonist's hazard pay per raid, as a share of its recruit price.").defineInRange("hazardPayShare", 0.25, 0.0, 2.0);
+        TRAVELER_HAZARD_PAY_SHARE = b.comment("A traveler's hazard pay per raid, as a share of its recruit price.")
+            .defineInRange("travelerHazardPayShare", 0.6, 0.0, 2.0);
+        HAZARD_PAY_GRACE_TICKS = b.comment("How long hazard pay may take to arrive before the militia feel cheated.")
+            .defineInRange("hazardPayGraceTicks", 24000, 1200, 240000);
+        MILITIA_RECRUIT_DISCOUNT = b.comment("Recruit price reduction per paid raid, for travelers.").defineInRange("militiaRecruitDiscount", 0.2, 0.0, 1.0);
         b.pop();
 
         SPEC = b.build();

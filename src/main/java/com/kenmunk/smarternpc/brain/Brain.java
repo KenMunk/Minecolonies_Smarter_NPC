@@ -27,6 +27,12 @@ public final class Brain
 
     public static final Spec CRAFT = new Spec("craft-or-acquire", CraftFeatures.VERSION, new int[] {CraftFeatures.SIZE, 24, 12, 1});
     public static final Spec GRIEVANCE = new Spec("mass-demand", GrievanceFeatures.VERSION, new int[] {GrievanceFeatures.SIZE, 16, 8, 1});
+    /** Feature 2: what a citizen does about its preferences (apprentice, apply, complain, quit). */
+    public static final Spec CAREER = new Spec("career", CareerFeatures.VERSION, new int[] {CareerFeatures.SIZE, 24, 12, 1});
+    /** Feature 3: whether a builder hires a crew, and how big. */
+    public static final Spec CREW = new Spec("contractor", CrewFeatures.VERSION, new int[] {CrewFeatures.SIZE, 16, 8, 1});
+    /** Feature 4: how many jobless adults and travelers a guard calls up during a raid. */
+    public static final Spec MUSTER = new Spec("captain", MusterFeatures.VERSION, new int[] {MusterFeatures.SIZE, 16, 8, 1});
 
     private final Spec spec;
 

@@ -282,9 +282,10 @@ public final class GrievanceService
         }
         final BoardRecord board = BoardService.nearestBoard(data(), colony.getID(), BoardService.dim(level),
             spokesperson.getEntity().map(e -> e.blockPosition()).orElse(colony.getCenter()));
-        if (board != null)
+        if (board != null && !BoardService.postPetition(level, board, g, petitionSign(g), data(), spokesperson))
         {
-            BoardService.postPetition(level, board, g, petitionSign(g), data());
+            // no room: the spokesperson walks over and puts up a sign of its own
+            rt.visits().postLater(spokesperson, board, lvl -> BoardService.postPetition(lvl, board, g, petitionSign(g), data(), spokesperson));
         }
         final MutableComponent ask = CitizenChat.prefix(spokesperson)
             .append(CitizenChat.line(rt.personality(spokesperson), "petition", g.shared(), g.itemName)).append(buttons(g));

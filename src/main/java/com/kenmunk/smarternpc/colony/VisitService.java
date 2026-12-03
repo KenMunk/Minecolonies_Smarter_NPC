@@ -58,10 +58,23 @@ public final class VisitService
     private final SmartNpcRuntime rt;
     private final Map<String, Visit> visits = new HashMap<>();
     private final Map<String, Long> lastStudy = new HashMap<>();
+    /** citizen key → posts to make on arrival (when the board had no room and the citizen will put up its own sign) */
+    private final Map<String, List<java.util.function.Consumer<ServerLevel>>> pendingPosts = new HashMap<>();
 
     VisitService(final SmartNpcRuntime rt)
     {
         this.rt = rt;
+    }
+
+    /** Walks the citizen to the board to make a post there (where it can put up a sign of its own). */
+    public void postLater(final ICitizenData citizen, final BoardRecord board, final java.util.function.Consumer<ServerLevel> post)
+    {
+        if (citizen.getEntity().isEmpty())
+        {
+            return;
+        }
+        pendingPosts.computeIfAbsent(SmartNpcData.citizenKey(citizen.getColony().getID(), citizen.getId()), k -> new java.util.ArrayList<>()).add(post);
+        request(citizen, Purpose.POST, board, citizen.getColony().getWorld().getGameTime());
     }
 
     // ---- AI registration ----
@@ -225,7 +238,7 @@ public final class VisitService
             final boolean mine = need.requesterCitizenId == citizen.getId() || (work != null && need.requesterBuilding.equals(work.getPosition()));
             if (mine && need.colonyId == colony.getID() && need.isActive() && need.signPos == null)
             {
-                if (BoardService.postNeed(level, board, need, data, now))
+                if (BoardService.postNeed(level, board, need, data, now, citizen))
                 {
                     CitizenChat.say(level, citizen, CitizenChat.line(rt.personality(citizen), "posted", need.count, need.itemName, need.id));
                 }
@@ -235,7 +248,18 @@ public final class VisitService
         // 2. a crafter keeps its building's [Can Make] summary up to date
         if (work != null)
         {
-            postCanMake(level, board, citizen, work);
+            postCanMake(level, board, citizen, work, true);
+        }
+
+        // 2b. job-market signs this citizen carries: [Hiring] (Feature 2), [Seeking] (Feature 2), [Crew] (Feature 3);
+        //     and any post that waited for it to come and put up a sign of its own
+        rt.careers().hiring().arrivedAtBoard(level, citizen, board);
+        rt.careers().arrivedAtBoard(level, citizen, board);
+        rt.crews().arrivedAtBoard(level, citizen, board);
+        final List<java.util.function.Consumer<ServerLevel>> later = pendingPosts.remove(SmartNpcData.citizenKey(colony.getID(), citizen.getId()));
+        if (later != null)
+        {
+            later.forEach(p -> p.accept(level));
         }
 
         // 3. the colony journal: note what my hut already makes, copy my notes in; studying also means reading it
@@ -248,6 +272,12 @@ public final class VisitService
     }
 
     public void postCanMake(final ServerLevel level, final BoardRecord board, final ICitizenData worker, final IBuilding building)
+    {
+        postCanMake(level, board, worker, building, false);
+    }
+
+    /** @param atBoard the worker is at the board, so it may put up a sign of its own */
+    public void postCanMake(final ServerLevel level, final BoardRecord board, final ICitizenData worker, final IBuilding building, final boolean atBoard)
     {
         final List<ICraftingBuildingModule> modules = RecipeOptions.craftingModules(building);
         if (modules.isEmpty())
@@ -263,7 +293,7 @@ public final class VisitService
             max += c.max();
         }
         BoardService.postCanMake(level, board, building.getColony().getID(), building.getPosition(),
-            SignTexts.canMake(building.getBuildingDisplayName(), used, max, worker.getName()), rt.data());
+            SignTexts.canMake(building.getBuildingDisplayName(), used, max, worker.getName()), rt.data(), atBoard ? worker : null);
     }
 
     /** Glance: learn what's printed (needs, FULL flags). Study additionally learns every building's recipe list. */
@@ -295,6 +325,16 @@ public final class VisitService
             {
                 rt.grievances().readPetition(citizen, a);
             }
+            else if (colony.getWorld() instanceof ServerLevel level && (a.kind() == SignAssignment.Kind.HIRING
+                || a.kind() == SignAssignment.Kind.SEEKING || a.kind() == SignAssignment.Kind.CREW))
+            {
+                switch (a.kind())
+                {
+                    case HIRING -> rt.careers().hiring().read(colony, level, citizen, a.needId());
+                    case SEEKING -> rt.careers().readSeeking(citizen, a.needId());
+                    default -> rt.crews().read(colony, level, citizen, a.building());
+                }
+            }
             else if (a.kind() == SignAssignment.Kind.CAN_MAKE)
             {
                 final IBuilding b = colony.getServerBuildingManager().getBuilding(a.building());
@@ -312,6 +352,22 @@ public final class VisitService
                 {
                     k.studied(colony.getID(), citizen.getId(), a.building(), now);
                 }
+            }
+        }
+    }
+
+    /** A traveler passing the board reads only what concerns it: [Crew] offers (Feature 3). */
+    public void glanceTraveler(final IColony colony, final com.minecolonies.api.colony.IVisitorData traveler, final BoardRecord board)
+    {
+        if (!(colony.getWorld() instanceof ServerLevel level))
+        {
+            return;
+        }
+        for (final SignAssignment a : List.copyOf(board.assignments.values()))
+        {
+            if (a.kind() == SignAssignment.Kind.CREW)
+            {
+                rt.crews().travelerRead(colony, level, traveler, a.building());
             }
         }
     }

@@ -186,6 +186,21 @@ public final class Mlp
     /** One Adam step using the averaged gradients, with L2 decay and global-norm clipping. */
     public void applyAdam(final Gradients grads, final TrainingConfig cfg)
     {
+        applyAdam(grads, cfg, null);
+    }
+
+    /**
+     * One Adam step whose L2 decay pulls the weights toward {@code anchor}'s instead of toward zero. Used by the personal
+     * preference networks, so a citizen changes with experience without drifting away from who it started as.
+     *
+     * @param anchor a network of the same shape, or null for plain decay toward zero
+     */
+    public void applyAdam(final Gradients grads, final TrainingConfig cfg, final Mlp anchor)
+    {
+        if (anchor != null && !Arrays.equals(anchor.sizes, sizes))
+        {
+            throw new IllegalArgumentException("Anchor network has a different shape");
+        }
         if (grads.count == 0)
         {
             return;
@@ -217,7 +232,8 @@ public final class Mlp
         {
             for (int i = 0; i < weights[l].length; i++)
             {
-                final double g = grads.weights[l][i] * scale * clip + cfg.l2() * weights[l][i];
+                final double pull = anchor == null ? weights[l][i] : weights[l][i] - anchor.weights[l][i];
+                final double g = grads.weights[l][i] * scale * clip + cfg.l2() * pull;
                 mW[l][i] = b1 * mW[l][i] + (1 - b1) * g;
                 vW[l][i] = b2 * vW[l][i] + (1 - b2) * g * g;
                 weights[l][i] -= lr * (mW[l][i] / corr1) / (Math.sqrt(vW[l][i] / corr2) + 1e-8);
@@ -230,6 +246,18 @@ public final class Mlp
                 biases[l][i] -= lr * (mB[l][i] / corr1) / (Math.sqrt(vB[l][i] / corr2) + 1e-8);
             }
         }
+    }
+
+    /** A deep copy of the weights and biases, with fresh optimizer state. */
+    public Mlp copy()
+    {
+        final Mlp m = new Mlp(0L, sizes);
+        for (int l = 0; l < weights.length; l++)
+        {
+            System.arraycopy(weights[l], 0, m.weights[l], 0, weights[l].length);
+            System.arraycopy(biases[l], 0, m.biases[l], 0, biases[l].length);
+        }
+        return m;
     }
 
     /** Resets to a freshly initialized network: the "brain reset" command. */

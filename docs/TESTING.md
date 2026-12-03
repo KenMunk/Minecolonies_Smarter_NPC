@@ -11,6 +11,9 @@
 To use it in a normal instance instead: copy `build/libs/smarternpc-0.1.0.jar` into a NeoForge 21.1.243
 instance that already has MineColonies 1.1.1300-1.21.1.
 
+Gradle needs Java 17+ to run (the mod builds with Java 21). If your default `java` is older, point `JAVA_HOME` at a JDK 21
+first, for example the one Gradle downloaded: `export JAVA_HOME="$HOME/.gradle/jdks/eclipse_adoptium-21-amd64-windows.2"`.
+
 ## Set up a test colony
 
 1. Creative world, place the Town Hall, and build a **Builder's Hut** and at least one **crafting hut** (e.g. Sawmill,
@@ -180,6 +183,67 @@ The majority carries:
 Protests are peaceful: protesters don't block, damage or follow you outside the colony. MineColonies still sends them
 to sleep, eat or flee as usual. Turn the feature off with `protests = false`.
 
+## Colonists put up their own signs
+
+Any colonist who comes to the board to post and finds no free slot puts up a sign of its own: a standing sign within
+4 blocks of the anchor, on solid ground, facing like the anchor. It must be at the board to do it. The sign comes from its
+inventory or its hut (work building, or home when jobless). With none, it **requests a sign** (any wood) through the
+request system, so you'll see that request in its hut, and it puts one up on a later visit. A board stops growing at
+`maxBoardSigns` (16). Test: make a board with no blank signs and leave some signs in the warehouse; the next colonist
+who posts puts one up. Turn it off with `npcSigns = false`.
+
+## Callings and apprenticeship (Feature 2)
+
+Design: [design/02-callings-and-apprenticeship.md](design/02-callings-and-apprenticeship.md). With `debugLog = true`, every
+career decision is logged with its options, heuristic, score and probability.
+
+**Set up:** a colony with **more beds than job slots** (a few houses, two or three worker huts), so some adults are
+jobless. Turn on auto-hiring at the Town Hall. To get grown-up children quickly, leave `kidspawn` on and wait, or use
+existing jobless adults (they count as founders).
+
+| Try | What you should see |
+|---|---|
+| `/smartnpc career show <name>` | role, calling, the citizen's preferences per calling (from its own network), last days felt, closest relationships. Ops: `career truth <name>` also shows the hidden enjoyments. |
+| Wait for the next dawn with jobless adults around | Log: `career decision (jobless)`. A jobless adult chooses a master: `<Tom> I'm going to apprentice under Ana at the Fisherman's Hut. [Good] [Bad]`. |
+| Watch an apprentice by day | It walks to its master's hut and stands near the master, swinging its arm. Its skills in that job's primary/secondary skills rise slowly (MineColonies' own XP rules); `career show` counts practice ticks. At night it sleeps as usual. |
+| A few in-game days later | `last days felt` fills in, its network's trained days go up, and its preferences shift. After `minTrialDays` it may switch master (`I don't think this trade suits me…`). |
+| Free a slot in an auto-hire hut (fire a worker, or build a hut) | Log: `Opening at the … collecting applicants`. The hut's remaining worker (or the colonist nearest the hut) walks to the board and puts up a **`[Hiring]`** sign (`There's a [Hiring] sign up on the board for the … job.`). Colonists who glance at or study the board learn of it and decide whether to apply; the sign shows the applicant count, and right-clicking it lists them. `hiringWindowTicks` (2 min) after the sign goes up, the best applicant is hired (`I got the job at the …!`), or, if nobody applied, the jobless adult who rates it highest (`Nobody else wanted…`), and the sign comes down. MineColonies' own first-in-list auto-hire is held off meanwhile. Without a board, word of mouth spreads it after half the window. `/smartnpc career openings` lists open windows. |
+| Leave a worker in a job it dislikes | After `minTenureDays` + `discontentDays` it grumbles, then (with you nearby) asks with **[Encourage] [Find me a place] [Not now]**, then walks to the board and puts up a **`[Seeking]`** sign (right-click it for its preferences and the same buttons). Two seekers who'd each prefer the other's job swap, once one of them has read the other's sign. |
+| Notice and the price to stay (`careers = AUTO`) | An unhappy worker with a possible replacement (or a broken promise) gives notice to all colony members: `I'm leaving the … tomorrow, unless it's made worth my while: 25 Emerald. [Pay 25 Emerald] [Let them go]`. **[Pay]** takes the items from your inventory and **destroys** them (like a recruit fee); they stay for `retentionTicks` and the next notice costs a tier more. Ignore it and they leave when the notice runs out. |
+| Assign or fire someone in the hut GUI | Accepted. If the mod had placed that citizen recently, the career brain learns you overruled it. |
+
+## Builder crews (Feature 3)
+
+Design: [design/03-builder-crews.md](design/03-builder-crews.md).
+
+**Set up:** a Builder's Hut and a **large** work order (`largeBuildResources`, default 1000 resources; lower it in the config
+to test with a small hut), with at least 60% of the materials delivered or on the way. Have a jobless adult or two, and
+optionally a tavern with travelers.
+
+| Try | What you should see |
+|---|---|
+| The job qualifies | The builder announces it (`This is a big job: 1200 blocks. Anyone looking for paid work, check the board.`) and walks to the board to put up a **`[Crew]`** sign showing the volunteer count. Jobless colonists in earshot or who read the sign decide whether to volunteer; travelers in earshot or passing the board volunteer if they're staying. |
+| The offer closes (`crewOfferTicks`, 2 min) | Log: `considers a crew` with crew sizes 0–3 scored. If it hires: `This is a big job. I'm hiring 2 hands at 3 Bread a day. [Good] [Bad] [Call off]`, and the sign switches to the crew and its wage. Nobody volunteered, or it decides against: `I'll manage on my own.` and the sign comes down. |
+| Wages | The builder files an ordinary request for the wages (`contractDays` × daily wage). It shows in the hut's requests and goes to the warehouse, crafters, then you. When it arrives the items vanish from the hut into the builder's **purse** (`/smartnpc crew` shows it). |
+| A working day | At dawn the crew walks to the builder and works beside it. **The builder places and mines faster** (up to `maxCrewSpeedup`, 2×), and `/smartnpc crew` counts the ticks saved. At dusk the builder pays each helper (`Good work today. Here's your pay.`): the wage is deducted from the purse and destroyed. Jobless helpers gain goodwill and builder-skill practice XP; travelers get cheaper to recruit. |
+| **[Call off]**, or wages refused | The crew goes home. The purse is never returned to the hut; it pays the builder's next crew. |
+
+## Militia (Feature 4)
+
+Design: [design/04-militia.md](design/04-militia.md).
+
+**Set up:** guards (Guard Tower or Barracks), jobless adults living within `musterRange` (64) of a guard's post, **swords
+or axes in the warehouse racks**, and optionally travelers at a tavern. Start a raid with `/mc colony raid <colonyId> now`.
+
+| Try | What you should see |
+|---|---|
+| The raid starts | Log: each guard `decides on militia` (jobless 0–2 × travelers 0–2 scored). `Raiders! I'm calling up 1 volunteers and 1 paid sword-arms…` with **[Good] [Bad] [Stand down]**; volunteers and sellswords answer (a traveler names its price). |
+| Jobless volunteers | Instead of hiding, they walk to the warehouse, take the best sword or axe (it disappears from the rack), rally to their guard, and fight raiders near it. Hurt, they flee like any citizen and rejoin; below 40% health they go home. |
+| Travelers | They walk to their guard and fight with MineColonies' traveler combat (they don't take warehouse weapons). |
+| The raid ends (or **[Stand down]**) | Each weapon rolls once: 70% go back into the warehouse (worn), 30% are lost and destroyed (`Lost my Iron Sword in the fighting. Sorry.`). The guard asks for **hazard pay** through the request system; when it arrives it's destroyed and everyone is paid (goodwill; travelers get cheaper to recruit). Unpaid after `hazardPayGraceTicks`, the militia feel cheated. |
+| A volunteer dies | MineColonies handles it as usual: its grave holds its belongings, the warehouse weapon included (no loss roll). Its hazard pay goes to its family as a death benefit. |
+| `/smartnpc militia` | current muster, who holds which weapon, hazard pay owed, and the colony's record. |
+
 ## Commands
 
 | Command | |
@@ -195,7 +259,15 @@ to sleep, eat or flee as usual. Turn the feature off with `protests = false`.
 | `/smartnpc citations` | guard citations, with [Take down] / [Grant license] buttons |
 | `/smartnpc citation <id> takedown\|license` | same as the buttons |
 | `/smartnpc scan` (op) | scan colonies and boards right now instead of waiting |
-| `/smartnpc brain info` / `reset` (op) | both networks' stats / both back to their heuristic priors |
+| `/smartnpc brain info` / `reset` (op) | every network's stats / the craft and grievance networks back to their heuristic priors |
+| `/smartnpc career show <name>` | a citizen's role, calling, preferences, last days felt, relationships |
+| `/smartnpc career truth <name>` (op) | the same plus its hidden enjoyments and baseline mood |
+| `/smartnpc career reset <name>` (op) | that citizen's preference network back to its starting weights |
+| `/smartnpc career openings` | hiring windows and their applicants |
+| `/smartnpc career answer <colony> <citizen> encourage\|place\|notnow\|pay\|letgo` | same as the chat buttons |
+| `/smartnpc crew` / `crew calloff <colony> <x y z>` | builder crews and purses / same as [Call off] |
+| `/smartnpc militia` / `militia standdown <colony>` | the muster and armory ledger / same as [Stand down] |
+| `/smartnpc rate career\|crew\|muster <id> good\|bad` | same as the [Good] [Bad] buttons on those announcements |
 
 ## Config (`config/smarternpc-common.toml`)
 
@@ -203,7 +275,8 @@ to sleep, eat or flee as usual. Turn the feature off with `protests = false`.
 board radius/slots/share, `talkRange` (16), `playerHearingRange` (32), `guildCharter` (true), `guardInspectRange` (16),
 `guardsRevokePlayerRecipes` (false), `citationGraceTicks` (24000), `maxPeerRatings` (4), `protests` (true), `protestMinParticipants` (3),
 `protestMinSessions` (2), `protestMinDays` (3), `protestDurationTicks` (2400), `promiseTicks` (24000),
-`councilIntervalTicks` (6000).
+`councilIntervalTicks` (6000), `npcSigns` (true), `maxBoardSigns` (16). Features 2–4 have their own sections, `[careers]`,
+`[crews]` (including `crewOfferTicks`, 2400) and `[militia]`, with the defaults from their design docs.
 
 ## Known limits in v0.1
 
@@ -213,3 +286,13 @@ board radius/slots/share, `talkRange` (16), `playerHearingRange` (32), `guildCha
   are designed but not built yet.
 - Sign updates after posting (`[Learning]`, `[Done]`) happen immediately, without the colonist walking back to the board.
 - What colonists know from chat/board is kept in memory only; after a restart they re-learn it at the board.
+
+## Features 2–4: simpler than the design, for now
+
+- **The price to stay** is offered in chat with [Pay] / [Let them go] buttons, not in the citizen's interaction window
+  like a traveler's recruit offer. The price and the payment (from your inventory, destroyed) work as designed.
+- **Militia are melee only**: swords and axes. Bows and crossbows for rangers' militia aren't built yet.
+- Not yet rewarded: "quit and the old hut stayed empty", crew helpers' satisfaction and recruited travelers (contractor
+  brain), and "lost citizens compared with the last raid" (captain brain). The rest of each reward table is in.
+- Open hiring windows and an active muster aren't saved: a window reopens after a restart, and the militia stand down
+  (weapons roll, hazard pay requested) when the server stops.

@@ -173,10 +173,13 @@ Helpers only consider needs they know about, so who hears about a need decides w
 
 ### Channel 1: the Need Board (Minecraft signs)
 
-**Setup (by the player, nothing griefable):** the player places a sign whose first line is `[Need Board]`.
-That is the anchor. Every **blank** sign the player puts within 4 blocks of it is a board slot. Colonists
-only write on those blank signs. They never place or break blocks, so the player sets board capacity and
-location. A colony can have several boards; colonists use the nearest.
+**Setup (by the player):** the player places a sign whose first line is `[Need Board]`.
+That is the anchor, so the player chooses where boards go. Every **blank** sign within 4 blocks of it is a board slot.
+**Any colonist who comes to post and finds no free slot puts up a sign of its own** next to the board: a standing sign
+on solid ground within the slot radius, facing the same way as the anchor. The sign comes from the colonist's
+inventory or hut. With none, it requests one (any wood) through the request system. A colonist only does this while
+standing at the board, and a board holds at most `maxBoardSigns` signs (default 16). Colonists never break blocks. A
+colony can have several boards; colonists use the nearest.
 
 #### Sign protocol (SignShop-style)
 
@@ -239,8 +242,8 @@ bury a building, so signs follow fixed budgets:
   are the first to be overwritten when a `[Need]` has no slot.
 - **Per-requester cap:** a building can have at most 2 open `[Need]` signs at once (configurable). Any
   further needs go to chat or wait for a slot.
-- **Signs live only on boards, never on huts.** Colonists write only on blank signs the player placed at a
-  board, so the total sign count is always the number of slots the player put up.
+- **Signs live only on boards, never on huts.** Colonists write on blank signs at a board and, when those are all
+  taken, put up their own there. A board never grows past `maxBoardSigns`.
 - **Chest linking:** a board slot is a blank sign attached to a chest, or linked by right-clicking the chest
   and then the sign with redstone, as in SignShop. Items deposited into a `[Need]` drop box move into the
   requesting building, and the MineColonies request is marked as fulfilled, the same as a player handing
@@ -356,7 +359,9 @@ Tearing a page out of a copy removes the note from that copy. Pages the player w
 - **Decided:** signs respect the recipe limit and a sign budget: one `[Can Make]` per building showing
   `used/max`, one sign per need for its whole life, need-first
   slot priority.
-- **Assumed (revisit):** colonists write only on blank signs the player placed by a `[Need Board]` anchor.
-  Chat needs talk range (16 blocks). Chat text is templated and picked by personality.
+- **Decided:** all colonists can put up signs: one who finds a board full places a sign of its own there, from a
+  sign item it has or requests. *(follow-up)*
+- **Assumed (revisit):** the player places the `[Need Board]` anchor (colonists don't start boards). A board holds at
+  most `maxBoardSigns` signs. Chat needs talk range (16 blocks). Chat text is templated and picked by personality.
 - **Assumed (revisit):** autonomy defaults to `auto` with an Undo button. v1 handles only requests escalated
   to the player. Citizens never unlearn recipes in v1.

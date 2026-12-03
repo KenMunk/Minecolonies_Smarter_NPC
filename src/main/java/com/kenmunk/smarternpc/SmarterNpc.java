@@ -32,7 +32,10 @@ public final class SmarterNpc
     public SmarterNpc(final IEventBus modBus, final ModContainer container)
     {
         container.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
-        modBus.addListener((RegisterGameTestsEvent e) -> e.register(BoardGameTests.class));
+        modBus.addListener((RegisterGameTestsEvent e) -> {
+            e.register(BoardGameTests.class);
+            e.register(FeatureGameTests.class);
+        });
 
         NeoForge.EVENT_BUS.addListener((ServerStartedEvent e) -> SmartNpcRuntime.start(e.getServer()));
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppingEvent e) -> SmartNpcRuntime.stopping());
@@ -49,23 +52,49 @@ public final class SmarterNpc
         NeoForge.EVENT_BUS.addListener(SmarterNpc::onRightClickBlock);
         NeoForge.EVENT_BUS.addListener(SmarterNpc::onChat);
         NeoForge.EVENT_BUS.addListener(SmarterNpc::onHurt);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.AddReloadListenerEvent e) -> {
+            e.addListener(new com.kenmunk.smarternpc.colony.work.RecruitItems.Listener());
+            e.addListener(new com.kenmunk.smarternpc.colony.work.RecruitItems.CallingsListener());
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent e) -> {
+            final SmartNpcRuntime rt = SmartNpcRuntime.get();
+            if (rt != null && !e.getEntity().level().isClientSide())
+            {
+                try
+                {
+                    rt.militia().onDeath(e.getEntity(), e.getSource());
+                }
+                catch (final RuntimeException ex)
+                {
+                    LOGGER.error("[smarternpc] Militia death bookkeeping failed", ex);
+                }
+            }
+        });
         LOGGER.info("Smarter NPCs loading");
     }
 
-    /** Gives every server-side citizen the "walk to the Need Board" AI state. */
+    /** Gives every server-side citizen the board-visit and Feature 2–4 AI states, and travelers theirs. */
     private static void onEntityJoin(final EntityJoinLevelEvent event)
     {
-        if (event.getLevel().isClientSide() || !(event.getEntity() instanceof EntityCitizen citizen))
+        if (event.getLevel().isClientSide())
         {
             return;
         }
         try
         {
-            VisitService.register(citizen);
+            if (event.getEntity() instanceof EntityCitizen citizen)
+            {
+                VisitService.register(citizen);
+                com.kenmunk.smarternpc.colony.NewStates.register(citizen);
+            }
+            else if (event.getEntity() instanceof com.minecolonies.core.entity.visitor.VisitorCitizen visitor)
+            {
+                com.kenmunk.smarternpc.colony.NewStates.register(visitor);
+            }
         }
         catch (final RuntimeException e)
         {
-            LOGGER.error("[smarternpc] Could not add board-visit AI to a citizen", e);
+            LOGGER.error("[smarternpc] Could not add AI states to a citizen", e);
         }
     }
 

@@ -69,6 +69,9 @@ public final class SmartNpcRuntime
     private final RecipeReview recipeReview;
     private final GrievanceService grievances;
     private final ProtestService protests;
+    private final com.kenmunk.smarternpc.colony.career.CareerService careers;
+    private final com.kenmunk.smarternpc.colony.crew.CrewService crews;
+    private final com.kenmunk.smarternpc.colony.militia.MilitiaService militia;
     private final Map<UUID, Personality> personalities = new HashMap<>();
     private long ticks;
 
@@ -82,15 +85,51 @@ public final class SmartNpcRuntime
         this.recipeReview = new RecipeReview(this);
         this.grievances = new GrievanceService(this);
         this.protests = new ProtestService(this);
+        this.careers = new com.kenmunk.smarternpc.colony.career.CareerService(this);
+        this.crews = new com.kenmunk.smarternpc.colony.crew.CrewService(this);
+        this.militia = new com.kenmunk.smarternpc.colony.militia.MilitiaService(this);
     }
+
+    public com.kenmunk.smarternpc.colony.career.CareerService careers()
+    {
+        return careers;
+    }
+
+    public com.kenmunk.smarternpc.colony.crew.CrewService crews()
+    {
+        return crews;
+    }
+
+    public com.kenmunk.smarternpc.colony.militia.MilitiaService militia()
+    {
+        return militia;
+    }
+
+    private static boolean subscribed;
 
     public static void start(final MinecraftServer server)
     {
+        if (!subscribed)
+        {
+            subscribed = true;
+            // a job change the mod didn't make: the player (hut GUI) or MineColonies' own auto-hire
+            com.minecolonies.api.IMinecoloniesAPI.getInstance().getEventBus().subscribe(
+                com.minecolonies.api.eventbus.events.colony.citizens.CitizenJobChangedModEvent.class, e -> {
+                    final SmartNpcRuntime rt = instance;
+                    if (rt != null && !com.kenmunk.smarternpc.colony.career.Hiring.modChanging() && e.getCitizen() instanceof ICitizenData cd)
+                    {
+                        rt.careers.changedByOthers(cd);
+                    }
+                });
+        }
         instance = new SmartNpcRuntime(server);
         instance.data.session++;
         instance.data.setDirty();
         SmarterNpc.LOGGER.info("[smarternpc] Brain loaded: {}", instance.data.brain.describe());
         SmarterNpc.LOGGER.info("[smarternpc] Brain loaded: {} (session {})", instance.data.grievanceBrain.describe(), instance.data.session);
+        SmarterNpc.LOGGER.info("[smarternpc] Brain loaded: {}", instance.data.careerBrain.describe());
+        SmarterNpc.LOGGER.info("[smarternpc] Brain loaded: {}", instance.data.crewBrain.describe());
+        SmarterNpc.LOGGER.info("[smarternpc] Brain loaded: {}", instance.data.musterBrain.describe());
     }
 
     public static void stop()
@@ -103,6 +142,14 @@ public final class SmartNpcRuntime
     {
         if (instance != null && instance.server.overworld() != null)
         {
+            try
+            {
+                instance.militia.standDownAll("server stopping");
+            }
+            catch (final RuntimeException e)
+            {
+                SmarterNpc.LOGGER.error("[smarternpc] Could not stand the militia down", e);
+            }
             // nobody protests while the world is closed: send crowds home so their hands are restored before saving
             for (final IColony colony : IColonyManager.getInstance().getAllColonies())
             {
@@ -217,6 +264,12 @@ public final class SmartNpcRuntime
                     recipeReview.observe(colony, level.getGameTime());
                     recipeReview.reviewAll(colony, level);
                     protests.update(colony, level);
+                    careers.observe(colony, level);
+                    crews.update(colony, level);
+                }
+                if (phase % 20 == 0)
+                {
+                    militia.update(colony, level);
                 }
             }
             catch (final RuntimeException e)
@@ -236,6 +289,12 @@ public final class SmartNpcRuntime
         final int closed = data.brain.expireAndLearn(now);
         data.grievanceBrain.expireAndLearn(now);
         data.grievanceBrain.rehearse();
+        data.careerBrain.expireAndLearn(now);
+        data.careerBrain.rehearse();
+        data.crewBrain.expireAndLearn(now);
+        data.crewBrain.rehearse();
+        data.musterBrain.expireAndLearn(now);
+        data.musterBrain.rehearse();
         for (final DecisionRecord d : data.decisions.values())
         {
             if (!d.closed && !data.brain.ledger().isOpen(d.id))
@@ -638,6 +697,21 @@ public final class SmartNpcRuntime
             if (nearest != null)
             {
                 visits.maybeStudy(c, nearest, now);
+            }
+        }
+        // travelers wandering past a board read what concerns them ([Crew] offers)
+        for (final com.minecolonies.api.colony.ICivilianData v : colony.getVisitorManager().getCivilianDataMap().values())
+        {
+            if (!(v instanceof com.minecolonies.api.colony.IVisitorData traveler) || traveler.getEntity().isEmpty())
+            {
+                continue;
+            }
+            for (final BoardRecord b : boards)
+            {
+                if (traveler.getEntity().get().blockPosition().distSqr(b.anchor) <= r2)
+                {
+                    visits.glanceTraveler(colony, traveler, b);
+                }
             }
         }
     }

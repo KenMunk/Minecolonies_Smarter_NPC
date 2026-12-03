@@ -68,6 +68,7 @@ public final class Thanks
         g.thanksToday++;
         g.total++;
         g.lastThankTick = now;
+        rt.careers().thanked(c);
         if (deed != null)
         {
             deed.thanked = true;

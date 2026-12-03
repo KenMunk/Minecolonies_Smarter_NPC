@@ -53,6 +53,26 @@ public final class SmartNpcData extends SavedData
     /** Citation keys (hut + recipe) the player licensed: guards leave them alone. */
     public final java.util.Set<String> licenses = new java.util.LinkedHashSet<>();
 
+    // ---- Feature 2: callings and apprenticeship ----
+    /** The shared career brain: what citizens do about their (personal) preferences. */
+    public Brain careerBrain = Brain.fresh(Brain.CAREER);
+    /** citizenKey → career record (makeup, personal network, role, discontent) */
+    public final Map<String, CareerRecord> careers = new LinkedHashMap<>();
+    public Relationships relationships = new Relationships();
+
+    // ---- Feature 3: builder crews ----
+    public Brain crewBrain = Brain.fresh(Brain.CREW);
+    public CrewData crews = new CrewData();
+
+    // ---- Feature 4: militia ----
+    public Brain musterBrain = Brain.fresh(Brain.MUSTER);
+    public MilitiaData militia = new MilitiaData();
+
+    public CareerRecord career(final int colonyId, final int citizenId)
+    {
+        return careers.computeIfAbsent(citizenKey(colonyId, citizenId), k -> new CareerRecord(colonyId, citizenId));
+    }
+
     public static SmartNpcData get(final MinecraftServer server)
     {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -164,6 +184,16 @@ public final class SmartNpcData extends SavedData
         final ListTag licenseList = new ListTag();
         licenses.forEach(l -> licenseList.add(net.minecraft.nbt.StringTag.valueOf(l)));
         tag.put("licenses", licenseList);
+
+        tag.putByteArray("careerBrain", careerBrain.toBytes());
+        final ListTag careerList = new ListTag();
+        careers.values().forEach(r -> careerList.add(r.save()));
+        tag.put("careers", careerList);
+        tag.put("relationships", relationships.save());
+        tag.putByteArray("crewBrain", crewBrain.toBytes());
+        tag.put("crews", crews.save());
+        tag.putByteArray("musterBrain", musterBrain.toBytes());
+        tag.put("militia", militia.save());
         return tag;
     }
 
@@ -265,6 +295,18 @@ public final class SmartNpcData extends SavedData
         {
             d.volumes.put(key, vol.getInt(key));
         }
+
+        d.careerBrain = Brain.fromBytes(tag.getByteArray("careerBrain"), Brain.CAREER);
+        for (final Tag t : tag.getList("careers", Tag.TAG_COMPOUND))
+        {
+            final CareerRecord r = CareerRecord.load((CompoundTag) t);
+            d.careers.put(r.key(), r);
+        }
+        d.relationships = Relationships.load(tag.getCompound("relationships"));
+        d.crewBrain = Brain.fromBytes(tag.getByteArray("crewBrain"), Brain.CREW);
+        d.crews = CrewData.load(tag.getCompound("crews"));
+        d.musterBrain = Brain.fromBytes(tag.getByteArray("musterBrain"), Brain.MUSTER);
+        d.militia = MilitiaData.load(tag.getCompound("militia"));
         return d;
     }
 }

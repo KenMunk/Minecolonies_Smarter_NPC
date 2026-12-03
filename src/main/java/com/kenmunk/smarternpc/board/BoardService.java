@@ -240,6 +240,13 @@ public final class BoardService
      */
     public static boolean postNeed(final ServerLevel level, final BoardRecord board, final NeedRecord need, final SmartNpcData data, final long now)
     {
+        return postNeed(level, board, need, data, now, null);
+    }
+
+    /** As above; a {@code poster} with no free slot puts up a new sign before anything is evicted. */
+    public static boolean postNeed(final ServerLevel level, final BoardRecord board, final NeedRecord need, final SmartNpcData data, final long now,
+        @Nullable final com.minecolonies.api.colony.ICitizenData poster)
+    {
         if (need.signPos != null)
         {
             return true;
@@ -251,7 +258,7 @@ public final class BoardService
         {
             return false;
         }
-        BlockPos slot = firstFreeSlot(board);
+        BlockPos slot = freeOrPlaced(level, board, data, poster);
         if (slot == null)
         {
             slot = evictable(board, data, true);
@@ -279,6 +286,12 @@ public final class BoardService
     public static boolean postCanMake(final ServerLevel level, final BoardRecord board, final int colonyId, final BlockPos building,
         final SignText text, final SmartNpcData data)
     {
+        return postCanMake(level, board, colonyId, building, text, data, null);
+    }
+
+    public static boolean postCanMake(final ServerLevel level, final BoardRecord board, final int colonyId, final BlockPos building,
+        final SignText text, final SmartNpcData data, @Nullable final com.minecolonies.api.colony.ICitizenData poster)
+    {
         for (final Map.Entry<BlockPos, SignAssignment> e : board.assignments.entrySet())
         {
             if (e.getValue().kind() == SignAssignment.Kind.CAN_MAKE && e.getValue().building().equals(building))
@@ -292,7 +305,7 @@ public final class BoardService
         {
             return false;
         }
-        final BlockPos slot = firstFreeSlot(board);
+        final BlockPos slot = freeOrPlaced(level, board, data, poster);
         if (slot == null)
         {
             return false;
@@ -311,12 +324,18 @@ public final class BoardService
     public static boolean postNotice(final ServerLevel level, final BoardRecord board, final com.kenmunk.smarternpc.data.Citation c,
         final SignText text, final SmartNpcData data)
     {
+        return postNotice(level, board, c, text, data, null);
+    }
+
+    public static boolean postNotice(final ServerLevel level, final BoardRecord board, final com.kenmunk.smarternpc.data.Citation c,
+        final SignText text, final SmartNpcData data, @Nullable final com.minecolonies.api.colony.ICitizenData poster)
+    {
         if (c.signPos != null && board.assignments.containsKey(c.signPos))
         {
             writeSign(level, c.signPos, text, true);
             return true;
         }
-        BlockPos slot = firstFreeSlot(board);
+        BlockPos slot = freeOrPlaced(level, board, data, poster);
         if (slot == null)
         {
             slot = evictable(board, data, false);
@@ -337,12 +356,18 @@ public final class BoardService
     public static boolean postPetition(final ServerLevel level, final BoardRecord board, final com.kenmunk.smarternpc.data.Grievance g,
         final SignText text, final SmartNpcData data)
     {
+        return postPetition(level, board, g, text, data, null);
+    }
+
+    public static boolean postPetition(final ServerLevel level, final BoardRecord board, final com.kenmunk.smarternpc.data.Grievance g,
+        final SignText text, final SmartNpcData data, @Nullable final com.minecolonies.api.colony.ICitizenData poster)
+    {
         if (g.signPos != null && board.assignments.containsKey(g.signPos))
         {
             writeSign(level, g.signPos, text, true);
             return true;
         }
-        BlockPos slot = firstFreeSlot(board);
+        BlockPos slot = freeOrPlaced(level, board, data, poster);
         if (slot == null)
         {
             slot = evictable(board, data, true);
@@ -357,6 +382,96 @@ public final class BoardService
         writeSign(level, slot, text, true);
         data.setDirty();
         return true;
+    }
+
+    /**
+     * Posts or updates a [Hiring], [Seeking] or [Crew] sign (Features 2–3): its existing slot if it has one, else a free
+     * slot, else a new sign the poster puts up, else a finished need's or a [Can Make] sign.
+     *
+     * @return the sign's position, or null if the board has no room
+     */
+    @Nullable
+    public static BlockPos post(final ServerLevel level, final BoardRecord board, final SignAssignment a, final SignText text, final SmartNpcData data,
+        @Nullable final com.minecolonies.api.colony.ICitizenData poster)
+    {
+        for (final Map.Entry<BlockPos, SignAssignment> e : board.assignments.entrySet())
+        {
+            if (e.getValue().equals(a))
+            {
+                writeSign(level, e.getKey(), text, true);
+                return e.getKey();
+            }
+        }
+        BlockPos slot = freeOrPlaced(level, board, data, poster);
+        if (slot == null)
+        {
+            slot = evictable(board, data, true);
+            if (slot == null)
+            {
+                return null;
+            }
+            releaseNeedSign(data, slot, board.assignments.remove(slot));
+        }
+        board.assignments.put(slot, a);
+        writeSign(level, slot, text, true);
+        data.setDirty();
+        return slot;
+    }
+
+    /** Where a sign is posted (any board), or null. */
+    @Nullable
+    public static BlockPos find(final SmartNpcData data, final SignAssignment a)
+    {
+        for (final BoardRecord b : data.boards.values())
+        {
+            for (final Map.Entry<BlockPos, SignAssignment> e : b.assignments.entrySet())
+            {
+                if (e.getValue().equals(a))
+                {
+                    return e.getKey();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Every posted sign of a kind in a colony: position → assignment. */
+    public static Map<BlockPos, SignAssignment> all(final SmartNpcData data, final int colonyId, final SignAssignment.Kind kind)
+    {
+        final Map<BlockPos, SignAssignment> out = new java.util.LinkedHashMap<>();
+        for (final BoardRecord b : data.boards.values())
+        {
+            for (final Map.Entry<BlockPos, SignAssignment> e : b.assignments.entrySet())
+            {
+                if (e.getValue().kind() == kind && e.getValue().colonyId() == colonyId)
+                {
+                    out.put(e.getKey(), e.getValue());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Rewrites a posted sign's text. */
+    public static void rewrite(final ServerLevel level, final BlockPos pos, final SignText text)
+    {
+        if (level.isLoaded(pos))
+        {
+            writeSign(level, pos, text, true);
+        }
+    }
+
+    /** A free slot, or a new sign the poster puts up (when it has a sign item and the board has room). */
+    @Nullable
+    private static BlockPos freeOrPlaced(final ServerLevel level, final BoardRecord board, final SmartNpcData data,
+        @Nullable final com.minecolonies.api.colony.ICitizenData poster)
+    {
+        final BlockPos free = firstFreeSlot(board);
+        if (free != null || poster == null)
+        {
+            return free;
+        }
+        return SignPlacer.place(level, board, poster, data);
     }
 
     /** Rewrites a need's sign after its state changed. */

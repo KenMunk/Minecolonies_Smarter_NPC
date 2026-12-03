@@ -15,7 +15,7 @@ public record SignAssignment(Kind kind, int colonyId, int needId, BlockPos build
 {
     public enum Kind
     {
-        NEED, CAN_MAKE, NOTICE, PETITION
+        NEED, CAN_MAKE, NOTICE, PETITION, HIRING, SEEKING, CREW
     }
 
     public static SignAssignment petition(final int colonyId, final int grievanceId)
@@ -36,6 +36,24 @@ public record SignAssignment(Kind kind, int colonyId, int needId, BlockPos build
     public static SignAssignment canMake(final int colonyId, final BlockPos building)
     {
         return new SignAssignment(Kind.CAN_MAKE, colonyId, -1, building);
+    }
+
+    /** An opening in a hut (Feature 2): needId is the hiring window id, building the hut. */
+    public static SignAssignment hiring(final int colonyId, final int windowId, final BlockPos hut)
+    {
+        return new SignAssignment(Kind.HIRING, colonyId, windowId, hut);
+    }
+
+    /** A worker looking for a place in its calling (Feature 2): needId is the citizen id. */
+    public static SignAssignment seeking(final int colonyId, final int citizenId)
+    {
+        return new SignAssignment(Kind.SEEKING, colonyId, citizenId, BlockPos.ZERO);
+    }
+
+    /** A builder's crew offer or crew (Feature 3): building is the Builder's Hut. */
+    public static SignAssignment crew(final int colonyId, final BlockPos hut)
+    {
+        return new SignAssignment(Kind.CREW, colonyId, -1, hut);
     }
 
     public CompoundTag save()
